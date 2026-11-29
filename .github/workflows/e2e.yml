@@ -106,9 +106,9 @@ jobs:
         env:
           SUMMARY: ${{ fromJSON(inputs.summary) }}
       - if: env.E2E_SCOPE != 'none'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - if: env.E2E_SCOPE != 'none'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
       - if: env.E2E_SCOPE != 'none'
@@ -118,7 +118,7 @@ jobs:
       - if: env.E2E_SCOPE != 'none'
         run: bun install --frozen-lockfile
       - if: env.E2E_SCOPE != 'none'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
@@ -135,7 +135,7 @@ jobs:
         run: bunx playwright test --test-list e2e-timings/shard-tests.txt${{ matrix.engine == 'webkit' && ' --workers=1' || '' }}
       # Per-test durations, whether the tests passed or not; scripts/e2e-shards.mjs --refresh reads them.
       - if: ${{ !cancelled() && env.E2E_SCOPE != 'none' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-timings-${{ matrix.engine }}-${{ matrix.total }}-${{ matrix.shard }}
           path: e2e-timings/
@@ -143,7 +143,7 @@ jobs:
           overwrite: true
           retention-days: 7
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-failures-${{ matrix.engine }}-${{ matrix.shard }}
           path: test-results/
