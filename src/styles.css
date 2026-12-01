@@ -75,7 +75,7 @@
   --top-item: 34px;
   /* Where open practice's stage starts: centred in the window under the frame, by the stage's usual height. */
   --frame-top: calc(var(--top-bar) + var(--space-2));
-  --practice-stage: 380px;
+  --practice-stage: 412px;
   /* The setup bar: its line, its type, and the room at its right end for the average and best, and the room at
      the left of the footer for the key hints. */
   --band: var(--space-8);
@@ -110,7 +110,8 @@
   --settings-preview-large: 36px;
   --sound-range-width: 104px;
   --sound-range-height: 36px;
-  --content-max: 1080px;
+  --content-max: 1280px;
+  --settings-width: 1080px;
   /* The run card: the speed trace's height (time labels included), and the narrowest the conditions line gets
      beside the actions before it drops under them. */
   --result-trace: 144px;
@@ -723,7 +724,7 @@ kbd {
   padding: 4px 2px;
   color: var(--text);
   text-decoration: none;
-  font-size: var(--text-body);
+  font-size: var(--text-name);
   line-height: 1;
   white-space: nowrap;
 }
@@ -780,7 +781,7 @@ kbd {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
-  font-size: var(--text-label);
+  font-size: var(--text-body);
   white-space: nowrap;
   transition: color var(--dur-quick) var(--ease-out), transform var(--dur-quick) var(--ease-out);
 }
@@ -865,7 +866,7 @@ kbd {
 }
 
 #settings-dialog {
-  width: min(var(--content-max), calc(100% - var(--space-8)));
+  width: min(var(--settings-width), calc(100% - var(--space-8)));
   height: min(var(--settings-height), calc(100dvh - var(--space-8)));
   max-width: none;
   max-height: none;
@@ -2195,7 +2196,7 @@ body[data-running="true"] .caps-warning { transition: none; }
 .race-typing-wrap,
 .online-typing-wrap,
 .duel-replay-wrap {
-  --passage-size: 26px;
+  --passage-size: 32px;
   --typing-line: calc(var(--passage-size) * 1.74);
   position: relative;
   height: calc(var(--typing-line) * 3);
@@ -2205,9 +2206,9 @@ body[data-running="true"] .caps-warning { transition: none; }
   cursor: text;
 }
 
-body[data-font-size="22"] :is(.typing-wrap, .compose-wrap) { --passage-size: 22px; }
-body[data-font-size="28"] :is(.typing-wrap, .compose-wrap) { --passage-size: 26px; }
-body[data-font-size="36"] :is(.typing-wrap, .compose-wrap) { --passage-size: 34px; }
+body[data-font-size="22"] :is(.typing-wrap, .compose-wrap) { --passage-size: 26px; }
+body[data-font-size="28"] :is(.typing-wrap, .compose-wrap) { --passage-size: 32px; }
+body[data-font-size="36"] :is(.typing-wrap, .compose-wrap) { --passage-size: 40px; }
 
 /* A lesson passage is about 60 characters, at most two lines from 901px wide at every text size.
    It reserves two lines there and sits closer to the finger map, so the map's finger names and
