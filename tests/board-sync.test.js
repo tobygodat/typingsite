@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { CORPUS_VERSION, METRIC_VERSION, conditionKey } from '../src/typing.js';
 import * as account from '../src/account.js';
 import * as board from '../src/friends-board.js';
+import { withoutConditionSets } from '../src/profile-copy.js';
 
 const { boardColumn, boardCurrent, boardSummary, nextRead, utcDay, weekStart } = board;
 const { insertCloudProfile, repairBoard, updateCloudProfile } = account;
@@ -103,7 +104,9 @@ const parts = (summary) => ({ daily: summary.days[utcDay()] ?? null, week: summa
 const shown = (row) => (boardCurrent(row) ? parts(row.board) : null);
 
 // What Progress shows from the same row.
-const progress = (row) => parts(boardSummary(row.data.runs, dailyKey));
+// A row's copy as loading reads it: from CONDITION_SETS_FROM it is stored with its condition sets packed.
+const stored = (row) => withoutConditionSets(row.data);
+const progress = (row) => parts(boardSummary(stored(row).runs, dailyKey));
 
 // This week's run count a reader is shown (none yet reads as 0).
 const weekRuns = (row) => shown(row)?.week?.runs ?? 0;
@@ -153,7 +156,7 @@ test('finding 2: clear and undo twice with the first save’s reply held, and th
   assert.equal(saves.length, 4);
   assert.deepEqual(shown(row), progress(row));
   assert.equal(weekRuns(row), 3);
-  assert.deepEqual(row.data, full);
+  assert.deepEqual(stored(row), full);
   // Each write carried the summary of its own copy, stamped with that write; nothing was kept on the
   // device to settle later.
   const writes = api.requests.filter((request) => request.body?.data);
@@ -184,7 +187,7 @@ test('finding 3: a board reply ten seconds late only moves the next read later, 
   });
   const row = api.rows.get('ada');
   assert.equal(weekRuns(row), 1);
-  assert.deepEqual(row.data.runs.map((r) => r.id), ['after-clear']);
+  assert.deepEqual(stored(row).runs.map((r) => r.id), ['after-clear']);
 });
 
 test('a repair writes only the summary, and only while the row is still the version it was counted from', async () => {
@@ -233,7 +236,7 @@ test('a stale copy writes nothing, and the row keeps the summary of the version 
     assert.equal(await updateCloudProfile(session, older, seen, { board: boardOf(older) }), null);
   });
   const row = api.rows.get('ada');
-  assert.deepEqual(row.data, newer);
+  assert.deepEqual(stored(row), newer);
   assert.equal(weekRuns(row), 2);
   assert.equal(row.board.at, row.updated_at);
 });
