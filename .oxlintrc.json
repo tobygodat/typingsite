@@ -286,6 +286,37 @@
       }
     },
     {
+      "files": [
+        "src/typing.ts", "src/insights.ts", "src/learner.ts", "src/word-flow.ts",
+        "src/quick-match.ts", "src/train-path.ts", "src/train-cost.ts", "src/week-change.ts",
+        "src/compose.ts", "src/lessons.ts", "src/ghost-race.ts", "src/race-result.ts",
+        "src/challenge-people.ts", "src/progress-records.ts",
+        "src/run-counts.ts", "src/lengths.ts", "src/units.ts", "src/words.ts",
+        "src/corpus.ts", "src/code-snippets.ts", "src/books.ts", "src/layouts.ts",
+        "src/keybindings.ts", "src/race-options.ts", "src/rematch-conditions.ts",
+        "src/recorded-text.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "./motion.js", "message": "Scoring and pure domain modules must never import presentational motion code." },
+              { "name": "./graph.js", "message": "Scoring and pure domain modules must never import presentational graph code." },
+              { "name": "./rank-card.js", "message": "Scoring and pure domain modules must never import presentational rank-card code." },
+              { "name": "./caret-glide.js", "message": "Scoring and pure domain modules must never import caret motion code." },
+              { "name": "./tape.js", "message": "Scoring and pure domain modules must never import tape layout geometry." },
+              { "name": "./control-glide.js", "message": "Scoring and pure domain modules must never import control glide motion." },
+              { "name": "./wallpaper-layer.js", "message": "Scoring and pure domain modules must never import wallpaper rendering." },
+              { "name": "./compose-caret.js", "message": "Scoring and pure domain modules must never import compose caret rendering." },
+              { "name": "react", "message": "Pure domain modules must remain framework-independent." },
+              { "name": "react-dom", "message": "Pure domain modules must remain framework-independent." }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["scripts/measure-profile.mjs"],
       "rules": {
         // The benchmark times expressions whose results it discards on purpose.
