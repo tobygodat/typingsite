@@ -10,6 +10,27 @@ const stylesheet = readFileSync(new URL('../src/styles.css', import.meta.url), '
 
 // ── Parsing ───────────────────────────────────────────────────────────────
 
+function splitSelectors(selectorText) {
+  const out = [];
+  let depth = 0;
+  let start = 0;
+
+  for (let i = 0; i < selectorText.length; i += 1) {
+    const ch = selectorText[i];
+
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      out.push(selectorText.slice(start, i).trim().replaceAll(/\s+/g, ' '));
+      start = i + 1;
+    }
+  }
+
+  out.push(selectorText.slice(start).trim().replaceAll(/\s+/g, ' '));
+
+  return out.filter(Boolean);
+}
+
 // Flat rules as { selectors, declarations }. Rules nested in @media are included; at-rule preludes are not.
 function parseRules(css) {
   const source = css.replaceAll(/\/\*[\s\S]*?\*\//g, '');
@@ -27,7 +48,7 @@ function parseRules(css) {
       if (match) declarations[match[1]] = match[2];
     }
 
-    rules.push({ selectors: selectorText.split(',').map((s) => s.trim().replaceAll(/\s+/g, ' ')), declarations });
+    rules.push({ selectors: splitSelectors(selectorText), declarations });
   }
 
   return rules;
@@ -255,4 +276,8 @@ test('the parser follows the cascade and reads other colour syntaxes', () => {
   assert.deepEqual(parseColour(parsed.light['--muted']).map((v) => Number(v.toFixed(3))), [51, 51, 51, 0.533]);
   assert.equal(ratio([0, 0, 0, 1], [255, 255, 255, 1]), 21);
   assert.throws(() => parseColour('color-mix(in oklab, red, blue)'), /Unsupported colour/);
+  assert.deepEqual(
+    parseRules(':is(.a, .b) > .c, .d { color: #fff; }')[0].selectors,
+    [':is(.a, .b) > .c', '.d'],
+  );
 });

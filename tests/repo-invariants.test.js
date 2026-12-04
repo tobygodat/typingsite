@@ -6,7 +6,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rowCopy, storedCopy } from '../src/profile-copy.js';
-import { emptyProfile } from '../src/profile.js';
+import { defaultPreferences, emptyProfile, validPreferences } from '../src/profile.js';
+import { mergeSynced } from '../src/account.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CODE_DIRS = ['src', 'tests', 'e2e', 'scripts', 'supabase'];
@@ -275,4 +276,48 @@ test('unit tests and e2e specs never reference the production Supabase project',
   }
 
   assert.deepEqual(hits, [], 'Tests and e2e specs must use fake Supabase, never the production project ref.');
+});
+
+// ── 6. Every declared preference normalizes safely, omits untouched defaults, and sync-merges ──
+
+test('validPreferences coerces malformed values for normalized boolean preferences and storedCopy omits untouched defaults', () => {
+  const normalizedBooleans = ['strictSpace', 'quickEnd', 'wordHighlightSlide', 'tape', 'adaptive', 'repeatQuotes', 'fingerMap', 'retest'];
+  const malformed = Object.fromEntries(normalizedBooleans.map((key) => [key, 'yes']));
+  const normalized = validPreferences(malformed);
+
+  for (const key of normalizedBooleans) {
+    assert.equal(typeof normalized[key], 'boolean', `validPreferences must coerce ${key} to boolean`);
+    assert.equal(normalized[key], defaultPreferences[key], `validPreferences must fall back to default for malformed ${key}`);
+  }
+
+  const stored = storedCopy(emptyProfile());
+  assert.deepEqual(Object.keys(stored.preferences ?? {}), [], 'storedCopy(emptyProfile()) must not store default preferences');
+});
+
+test('mergeSynced preserves every boolean preference commutatively by preferencesAt timestamp', () => {
+  const boolKeys = Object.entries(defaultPreferences).filter(([, value]) => typeof value === 'boolean').map(([key]) => key);
+  const tOld = '2026-11-01T10:00:00.000Z';
+  const tNew = '2026-11-01T11:00:00.000Z';
+  const localPrefs = {};
+  const remotePrefs = {};
+  const localAt = {};
+  const remoteAt = {};
+
+  boolKeys.forEach((key, index) => {
+    const localWins = index % 2 === 0;
+    localPrefs[key] = localWins;
+    remotePrefs[key] = !localWins;
+    localAt[key] = localWins ? tNew : tOld;
+    remoteAt[key] = localWins ? tOld : tNew;
+  });
+
+  const local = { ...emptyProfile(), preferences: localPrefs, preferencesAt: localAt };
+  const remote = { ...emptyProfile(), preferences: remotePrefs, preferencesAt: remoteAt };
+  const lr = mergeSynced(local, remote);
+  const rl = mergeSynced(remote, local);
+
+  for (const key of boolKeys) {
+    assert.equal(lr.preferences[key], true, `newer timestamp must win for ${key}`);
+    assert.equal(rl.preferences[key], lr.preferences[key], `mergeSynced must be commutative for ${key}`);
+  }
 });
