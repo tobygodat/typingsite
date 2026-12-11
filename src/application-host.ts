@@ -39,7 +39,7 @@ import { startPageWork, disposePageWork } from './async-runtime.js';
 import { flushSync } from 'react-dom';
 import { createInputController } from './input.js';
 import { NOTICES } from './input-notices.js';
-import { prepareText, renderText, updateCharacterStates } from './passage-view.js';
+import { renderText, updateCharacterStates } from './passage-view.js';
 import {
   CHARS_PER_WORD,
   CORPUS_VERSION,
@@ -621,31 +621,6 @@ export async function attachApplication({ practice, learning, palette, settings:
     return { ...page, textVersion: `${page.id}@1`, corpus: BOOK_VERSION, difficulty: 'book', fresh: !seen, exhausted: seen };
   }
 
-  let nextText: { key: string; passage: PreparedPassage; prepared: ReturnType<typeof prepareText> } | null = null;
-  let prepareTimer = 0;
-
-  function practiceKey() {
-    const { mode, adaptive } = learning.preferences;
-
-    return !adaptive && (mode === 'words' || mode === 'time') ? conditionKey(conditions()) : null;
-  }
-
-  // Draw at most one ordinary test ahead. A preference change or another tab
-  // displaying this text invalidates it. Only resetSession records what was seen.
-  function prepareRestart() {
-    clearTimeout(prepareTimer);
-    nextText = null;
-    const key = practice.sessionKind === 'practice' && practiceKey();
-
-    if (!key) return;
-    prepareTimer = setTimeout(() => {
-      if (practice.attempt?.status === 'running' || key !== practiceKey() || document.hidden) return;
-      const candidate = choosePassage();
-
-      if (candidate?.fresh && candidate.text.length <= 16000) nextText = { key, passage: candidate, prepared: prepareText(candidate.text) };
-    }, 100);
-  }
-
   function repeatedTextNotice() {
     if (practice.sessionKind !== 'practice' || passage?.fresh !== false) return '';
 
@@ -722,13 +697,7 @@ export async function attachApplication({ practice, learning, palette, settings:
 
     if (kind === 'lesson' && !lessonUnlocked(learning.profile.lessons, lessons.index)) lessons.index = nextLessonIndex(learning.profile.lessons);
 
-    const next = kind === 'practice' && !selectedPassage && nextText && nextText.key === practiceKey()
-      && nextText.passage.id && !learning.profile.seenTextIds.includes(nextText.passage.id) ? nextText : null;
-
-    nextText = null;
-    clearTimeout(prepareTimer);
-
-    const prepared = selectedPassage || next?.passage || (kind === 'missed' ? training.words : kind === 'daily' ? todayPassage() : kind === 'drill' ? drillPassage()
+    const prepared = selectedPassage || (kind === 'missed' ? training.words : kind === 'daily' ? todayPassage() : kind === 'drill' ? drillPassage()
       : kind === 'lesson' ? lessonPassage(lessons.index) : kind === 'challenge' ? ghostPassage() : kind === 'custom' ? customPassage()
         : (kind === 'practice' && adaptivePassage()) || choosePassage(kind === 'retest' && training.baseline ? [training.baseline.textId] : [], { allowRepeats: kind === 'practice' && learning.preferences.repeatQuotes }));
 
@@ -814,7 +783,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     $('typing-input').disabled = false;
     $('accessible-passage').textContent = passage.text;
     $('text-display').dataset.passage = practice.attempt.conditions.mode === 'code' ? 'code' : 'prose';
-    primaryTextView = renderText($('text-display'), passage.text, { tape: onTape, prepared: next?.prepared });
+    primaryTextView = renderText($('text-display'), passage.text, { tape: onTape });
     primaryCharacters = primaryTextView.characters;
     primaryFx.reset(primaryCharacters);
 
@@ -838,7 +807,6 @@ export async function attachApplication({ practice, learning, palette, settings:
     if (show) switchView('practice');
 
     if (focus) $('typing-input').focus({ preventScroll: true });
-    prepareRestart();
 
     return true;
   }
@@ -1032,8 +1000,6 @@ export async function attachApplication({ practice, learning, palette, settings:
     }
 
     renderResults(completed, saved);
-
-    if (practice.sessionKind === 'practice' && !nextText) prepareRestart();
 
     if (practice.sessionKind === 'retest') {
       switchView('train');

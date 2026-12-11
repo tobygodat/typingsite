@@ -29,18 +29,26 @@ function markWords(characters: HTMLSpanElement[], position: number) {
   }
 }
 
-// Build detached letters once. Only mounting a passage makes it visible or gives it a caret.
-export function prepareText(text: string) {
+// Tape mode puts the passage on one line and changes how passed text is trimmed.
+export function renderText(display: HTMLElement, text: string, { tape = () => false }: { tape?: () => boolean } = {}) {
   const words = text.split(' ');
   const indexes = wordIndexes(text);
   const elements: HTMLSpanElement[] = [];
   const characters = new Array<HTMLSpanElement>(text.length);
   const groups: HTMLSpanElement[][] = [];
-  let position = 0;
+  const wordAt = (at: number) => (indexes[at] ?? 0) + (text[at] === ' ' ? 1 : 0);
+  let nextCharacter = 0;
+  let firstRenderedWord = 0;
+  let lastTrimPosition = 0;
+  let lastPosition = 0;
+  const extraSpans = new Map<number, HTMLSpanElement[]>();
 
   // Long timed tests supply thousands of words. Materialise only the next window,
   // keeping the full logical length for the pacer and for jumps in a replay.
-  function buildUntil(end: number) {
+  function appendWords(count: number) {
+    const fragment = document.createDocumentFragment();
+    const end = Math.min(words.length, groups.length + count);
+
     while (groups.length < end) {
       const index = groups.length;
       const group = document.createElement('span');
@@ -55,7 +63,7 @@ export function prepareText(text: string) {
         span.className = 'char';
         span.textContent = letter;
         group.append(span);
-        characters[position++] = span;
+        characters[nextCharacter++] = span;
       }
 
       if (index < words.length - 1) {
@@ -63,39 +71,10 @@ export function prepareText(text: string) {
         space.className = 'char';
         space.textContent = ' ';
         nodes.push(space);
-        characters[position++] = space;
+        characters[nextCharacter++] = space;
       }
-    }
-  }
 
-  buildUntil(Math.min(100, words.length));
-  characters[0]?.classList.add('current');
-  passageWords.set(characters, { indexes, elements, current: -1, next: -1 });
-  markWords(characters, 0);
-
-  const wordAt = (at: number) => (indexes[at] ?? 0) + (text[at] === ' ' ? 1 : 0);
-
-  return { text, groups, characters, wordAt, buildUntil, wordCount: words.length };
-}
-
-interface RenderOptions { tape?: () => boolean; prepared?: ReturnType<typeof prepareText> }
-
-export function renderText(display: HTMLElement, text: string, { tape = () => false, prepared }: RenderOptions = {}) {
-  const { groups, characters, wordAt, buildUntil, wordCount } = prepared?.text === text ? prepared : prepareText(text);
-  let renderedWords = 0;
-  let firstRenderedWord = 0;
-  let lastTrimPosition = 0;
-  let lastPosition = 0;
-  const extraSpans = new Map<number, HTMLSpanElement[]>();
-
-  function appendWords(count: number) {
-    const fragment = document.createDocumentFragment();
-    const end = Math.min(wordCount, renderedWords + count);
-    buildUntil(end);
-
-    while (renderedWords < end) {
-      fragment.append(...groups[renderedWords] ?? []);
-      renderedWords += 1;
+      fragment.append(...nodes);
     }
 
     display.insertBefore(fragment, display.querySelector('.caret'));
@@ -104,7 +83,7 @@ export function renderText(display: HTMLElement, text: string, { tape = () => fa
   function ensureForward(position: number) {
     const targetWord = wordAt(Math.min(position + 160, characters.length - 1));
 
-    if (targetWord >= renderedWords) appendWords(Math.max(80, targetWord - renderedWords + 1));
+    if (targetWord >= groups.length) appendWords(Math.max(80, targetWord - groups.length + 1));
   }
 
   // Puts trimmed words back in place of their spacer.
@@ -154,6 +133,9 @@ export function renderText(display: HTMLElement, text: string, { tape = () => fa
 
   display.replaceChildren();
   appendWords(100);
+  characters[0]?.classList.add('current');
+  passageWords.set(characters, { indexes, elements, current: -1, next: -1 });
+  markWords(characters, 0);
 
   return {
     characters,
