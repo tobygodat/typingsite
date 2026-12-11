@@ -29,7 +29,7 @@ export function createGhostOffer(accounts: AccountSession, onlineRace: OnlineRac
   const busy = () => Boolean(offerRun) && sending === offerRun;
   const publish = (patch: Partial<OfferView>) => { if (!disposed) flushSync(() => view.publish({ ...view.getSnapshot(), ...patch })); };
 
-  function render(completed: SealedRun | null = offerRun) {
+  function render(completed: SealedRun | null = offerRun, payload = accounts.session && challengePayload(completed)) {
     if (completed !== offerRun) {
       offerRun = completed;
       sentTo = new Set();
@@ -38,7 +38,7 @@ export function createGhostOffer(accounts: AccountSession, onlineRace: OnlineRac
       publish({ open: false, status: '', error: '' });
     }
 
-    publish({ visible: Boolean(accounts.session && challengePayload(offerRun)) });
+    publish({ visible: Boolean(accounts.session && payload) });
   }
 
   function racerName() {

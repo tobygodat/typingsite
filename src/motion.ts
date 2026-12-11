@@ -1,6 +1,6 @@
 import { at as indexed } from './domain-values.js';
 
-export interface TypingFxOptions { tape?: () => boolean; ensureCharacters?: (index: number) => void }
+export interface TypingFxOptions { replayGap?: (gap: number) => void; tape?: () => boolean; ensureCharacters?: (index: number) => void }
 
 type GhostSpot = { index: number; hidden: true } | { index: number; hidden: false; target: HTMLElement; left: number; row: number; width: number };
 
@@ -11,7 +11,7 @@ interface Ghost { cps: number; points: [number, number][] | null; cursor: number
 // Everything here is presentational; scoring never reads from it.
 
 import { tapeOffset } from './tape.js';
-import { CARET_SPRING, springSettled, springStep } from './caret-glide.js';
+import { CARET_SPRING, springSettled, springStep, typingFrequency } from './caret-glide.js';
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const IDLE_AFTER_MS = 800;
@@ -107,7 +107,7 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
   let caretRow = 0;
   let frame = 0;
   // moved: when the target last changed, so a spring that has not settled by maxSettleMs is placed.
-  const spring = { x: 0, v: 0, target: 0, frame: 0, last: 0, moved: 0 };
+  const spring = { x: 0, v: 0, target: 0, frame: 0, last: 0, moved: -Infinity, omega: typingFrequency(Infinity) };
   let snapNext = true;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   // Tape mode (one line): the scroll, and what the caret was doing at the last measure.
@@ -155,7 +155,7 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
     setScroll(tapeScroll ? `translateX(-${tapeScroll}px)` : '', realign);
   }
 
-  function measure() {
+  function measure(now: number) {
     const lineHeight = parseFloat(getComputedStyle(display).lineHeight) || 48;
     const current = characters[position];
     const last = characters.at(-1);
@@ -205,7 +205,7 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
     }
 
     placeGlide(snapNext);
-    placeCaret(x, row, snapNext || row !== caretRow);
+    placeCaret(x, row, snapNext || row !== caretRow, now);
     caretRow = row;
     snapNext = false;
   }
@@ -216,28 +216,34 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
   }
 
   // A move to another line, a restart or a re-layout jumps, so the caret never sweeps across lines.
-  function placeCaret(x: number, row: number, snap: boolean) {
+  function placeCaret(x: number, row: number, snap: boolean, now: number) {
     const springing = document.body.dataset.typingMotion === 'spring' && !reducedMotion.matches;
 
     if (!springing || snap) {
       stopSpring();
-      Object.assign(spring, { x, v: 0, target: x });
+      Object.assign(spring, { x, v: 0, target: x, moved: -Infinity });
       caret.classList.toggle('is-snapping', snap);
       caret.style.transform = `translate3d(${x}px, ${row}px, 0)`;
 
       return;
     }
 
-    if (spring.target !== x) spring.moved = performance.now();
+    if (spring.target === x) return;
+    spring.omega = typingFrequency(now - spring.moved);
+    spring.moved = now;
     spring.target = x;
+    // Reverse immediately on deletion and keep enough damping to stop at the new letter.
+    const gap = x - spring.x;
+    spring.v = Math.sign(gap) * Math.min(Math.abs(gap) * spring.omega, Math.max(0, Math.sign(gap) * spring.v));
 
-    if (spring.frame) return;
-    spring.last = performance.now();
-    spring.frame = requestAnimationFrame(stepSpring);
+    // Begin moving in this measurement frame, even on the first key after a pause.
+    if (!spring.frame) spring.last = now - 1000 / 60;
+    else stopSpring();
+    stepSpring(now);
   }
 
   function stepSpring(now: number) {
-    const next = springStep(spring, spring.target, (now - spring.last) / 1000);
+    const next = springStep(spring, spring.target, (now - spring.last) / 1000, spring.omega);
     const settled = springSettled(next, spring.target) || now - spring.moved >= CARET_SPRING.maxSettleMs;
     Object.assign(spring, settled ? { x: spring.target, v: 0, frame: 0 } : { ...next, frame: requestAnimationFrame(stepSpring) }, { last: now });
     caret.style.transform = `translate3d(${spring.x}px, ${caretRow}px, 0)`;
@@ -256,9 +262,9 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
   }
 
   function schedule() {
-    if (!frame) frame = requestAnimationFrame(() => {
+    if (!frame) frame = requestAnimationFrame((now) => {
       frame = 0;
-      measure();
+      measure(now);
     });
   }
 
@@ -309,6 +315,18 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
     return progress > 0 ? from + (next[1] - from) * Math.min(1, progress) : from;
   }
 
+  let lastGap: number | null = null;
+
+  // Compare the two actual insertion positions, never the animated pixels.
+  function reportGap() {
+    if (!options.replayGap || !ghost.points || !ghost.start) return;
+    const gap = position - (ghost.points[ghost.cursor - 1]?.[1] ?? 0);
+
+    if (gap === lastGap) return;
+    lastGap = gap;
+    options.replayGap(gap);
+  }
+
   function ghostTick(now: number) {
     ghost.frame = 0;
 
@@ -327,6 +345,8 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
     }
 
     placeGhost(at);
+
+    if (ghost.points) reportGap();
 
     if (!done) ghost.frame = requestAnimationFrame(ghostTick);
   }
@@ -366,6 +386,8 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
     // outcome: 'correct' | 'wrong' | 'blocked' | 'delete'. Only position and blocked affect the caret.
     update(nextPosition: number, _outcome: string | null, blocked: boolean) {
       position = nextPosition;
+
+      if (ghost.points && !ghost.frame) reportGap();
       wrap.dataset.blocked = String(Boolean(blocked));
       setState('typing');
       clearTimeout(idleTimer);
@@ -407,6 +429,7 @@ export function createTypingFx(wrap: HTMLElement, display: HTMLElement, options:
       // A friend's recorded run: the ghost glides to where their caret was at each of their keys.
       replay(points: [number, number][] | null) {
         stopGhost();
+        lastGap = null;
         ghost.points = points?.length ? points : null;
         ghost.armed = Boolean(ghost.points);
         ghost.cps = 0;

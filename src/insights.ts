@@ -283,25 +283,58 @@ function traceSize(trace: unknown) {
   return traceSizes.get(trace) ?? 0;
 }
 
-// The newest full traces, at most MAX_TRACES and within TRACE_BUDGET. A run loses only its trace: bests,
+// Full traces, at most MAX_TRACES and within TRACE_BUDGET. A run loses only its trace: bests,
 // trends and recurring evidence read the compact summaries. A trace over the whole budget on its own (ten
 // minutes past ~215 wpm, or a key held down) is never kept, even the newest, so the cache stays bounded.
-export function retainTraces<T>(traces: T[], { max = MAX_TRACES, budget = TRACE_BUDGET } = {}) {
-  const kept: T[] = [];
+interface TraceLimits {
+  max?: number;
+  budget?: number;
+  bests?: Record<string, { attemptId?: unknown; wpm: number }>;
+}
+
+export function retainTraces<T>(traces: T[], { max = MAX_TRACES, budget = TRACE_BUDGET, bests = {} }: TraceLimits = {}) {
+  const kept = new Set<number>();
+  const ids = new Set(Object.values(bests).map((best) => best?.attemptId).filter((id) => typeof id === 'string'));
   let total = 0;
 
-  for (let i = traces.length - 1; i >= 0 && kept.length < max; i -= 1) {
+  // Reserve the newest replay first. Best runs can occupy up to six other
+  // slots and half the bytes, leaving space for regular recent history.
+  for (let i = traces.length - 1; i >= 0 && kept.size < max; i -= 1) {
+    const size = traceSize(indexed(traces, i));
+
+    if (size > budget) continue;
+    kept.add(i);
+    total += size;
+    break;
+  }
+
+  const cap = Math.min(kept.size + 6, max);
+  let reserved = Math.min(budget - total, budget / 2);
+
+  for (let i = traces.length - 1; ids.size && i >= 0 && kept.size < cap; i -= 1) {
     const trace = indexed(traces, i);
+
+    if (!isRecord(trace) || typeof trace.id !== 'string' || !ids.delete(trace.id) || kept.has(i)) continue;
     const size = traceSize(trace);
+
+    if (size > reserved) continue;
+    reserved -= size;
+    total += size;
+    kept.add(i);
+  }
+
+  for (let i = traces.length - 1; i >= 0 && kept.size < max; i -= 1) {
+    if (kept.has(i)) continue;
+    const size = traceSize(indexed(traces, i));
 
     if (size > budget) continue;
 
     if (total + size > budget) break;
     total += size;
-    kept.push(trace);
+    kept.add(i);
   }
 
-  return kept.reverse();
+  return traces.filter((_, i) => kept.has(i));
 }
 
 export const validRun = <T>(run: T): run is T & HistoricalRecord & { status: 'complete' } => isRecord(run) && run.status === 'complete' && !run.interrupted;

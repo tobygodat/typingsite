@@ -28,6 +28,9 @@ export interface ResultWord {
 export interface ResultView {
   id: string;
   counted: boolean;
+  bestWpm: number | null;
+  personalBest: boolean;
+  canShare: boolean;
   wpm: number | null;
   accuracy: number;
   seconds: string;
@@ -49,7 +52,7 @@ export interface ResultView {
 }
 
 // The average and best at the conditions on screen, in wpm: Practice's readout before a run.
-export interface Standing { average: number | null; best: number | null }
+export interface Standing { average: number | null; best: number | null; target?: number }
 
 interface PracticeIntroView {
   kind: SessionKind; kicker: string; title: string; description: string; conditions: CopyPart[];
@@ -90,6 +93,8 @@ export interface PracticeCommands {
 
 export interface ResultCommands {
   runAgain(): void;
+  raceBest(): void;
+  challengeLink(): Promise<string | null>;
   drill(): void;
   practiceWords(): void;
   watchReplay(): void;
@@ -115,7 +120,7 @@ export function createPracticeSession() {
   const choices: PracticeCommands = { chooseMode() {}, chooseLength() {}, chooseLanguage() {}, punctuation() {}, adaptive() {}, compose() {}, custom() {}, manual() {}, lessons() {} };
 
   const commands: ResultCommands = {
-    runAgain() {}, drill() {}, practiceWords() {}, watchReplay() {},
+    runAgain() {}, raceBest() {}, async challengeLink() { return null; }, drill() {}, practiceWords() {}, watchReplay() {},
     resultKeyDown() {}, resultKeyUp() {}, headingKeyDown() {},
   };
 

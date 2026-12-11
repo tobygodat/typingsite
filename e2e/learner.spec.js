@@ -364,3 +364,17 @@ test('a pair typed slowly but never missed is named on its observed timing, dril
   await openView(page, 'Train');
   await expect(page.locator('#train-last')).toHaveText(/^\d+ ms slower → (at your pace|\d+ ms (slower|faster) than your pace) since you drilled it, over \d+ intervals?$/);
 });
+
+test('waiting before choosing a length leaves the seeded practice passage unchanged', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-10-01T12:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-10-01T12:01:00Z'));
+  await page.addInitScript(seedFrom, 7);
+  await openApp(page);
+  await chooseWords(page, 100);
+  const immediate = await passageText(page);
+
+  await openApp(page);
+  await page.clock.fastForward(500);
+  await chooseWords(page, 100);
+  expect(await passageText(page)).toBe(immediate);
+});

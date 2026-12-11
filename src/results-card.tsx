@@ -9,6 +9,47 @@ export function Copy({ parts }: { parts: readonly CopyPart[] }) {
     : <data key={index} value={part.wpm} data-wpm={part.wpm} data-bare={part.bare ? '' : undefined} data-signed={part.signed ? '' : undefined} data-whole={part.whole ? '' : undefined}>{formatSpeed(part.wpm, part)}</data>);
 }
 
+export function ChallengeLink({ create, rematch = false }: { create(): Promise<string | null>; rematch?: boolean }) {
+  const [status, setStatus] = useState('');
+  const [manual, setManual] = useState('');
+  const button = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => { if (manual) field.current?.select(); }, [manual]);
+
+  async function copy() {
+    setStatus('Preparing link…');
+    const link = await create().catch(() => null);
+
+    if (!button.current?.isConnected || document.body.dataset.view !== 'results') return;
+
+    if (!link) {
+      setStatus('Can’t create a link for this run.');
+
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(link);
+      setStatus('Link copied');
+      setManual('');
+    } catch {
+      setManual(link);
+      setStatus('Copy the selected link');
+      field.current?.select();
+    }
+  }
+
+  return <>
+    <button className="btn btn-secondary challenge-link" type="button" ref={button} onClick={() => void copy()}
+      title="Copy a link with the passage and your typing rhythm. Friends can race without an account.">
+      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m8 12 4-4M6 8l-2 2a4.24 4.24 0 0 0 6 6l2-2m-4-8 2-2a4.24 4.24 0 0 1 6 6l-2 2" /></svg>
+      <span aria-live="polite">{status || (rematch ? 'Copy rematch link' : 'Challenge a friend')}</span>
+    </button>
+    {manual && <input className="challenge-url" ref={field} readOnly value={manual} aria-label="Challenge link" onFocus={(event) => event.currentTarget.select()} />}
+  </>;
+}
+
 function ResultWords({ result }: { result: ResultView | null }) {
   const [selected, select] = useState<number | null>(null);
   const words = useRef<(HTMLSpanElement | null)[]>([]);
@@ -56,6 +97,7 @@ export function ResultsCard({ practice }: { practice: PracticeSession }) {
           <dt className="cell-label run-card-unit" data-speed-unit="">{unitText('{unit}')}</dt>
           <dd>
             <p className="cell-value"><strong id="result-wpm" className="num cell-figure" data-bare="" data-wpm={result?.wpm ?? undefined}>{result?.wpm === null || !result ? '—' : formatSpeed(result.wpm, { bare: true })}</strong></p>
+            {result?.personalBest && <span className="cell-note result-best">Personal best</span>}
             {versus && <span id="result-versus" className="cell-note"><span className={versus.change < 0 ? 'is-down' : 'is-up'}><Copy parts={[{ kind: 'speed', wpm: versus.change, bare: true, signed: true }]} /></span> vs avg <Copy parts={[{ kind: 'speed', wpm: versus.average, bare: true, whole: true }]} /></span>}
           </dd>
         </div>
@@ -76,6 +118,10 @@ export function ResultsCard({ practice }: { practice: PracticeSession }) {
       <div className="result-actions">
         <div className="result-buttons">
           <button id="run-again" className="btn btn-primary" type="button" data-action="run-again" onClick={commands.runAgain} onKeyDown={(event) => commands.resultKeyDown(event.nativeEvent)} onKeyUp={(event) => commands.resultKeyUp(event.nativeEvent)}>{result?.againLabel ?? 'Run again'}</button>
+          {result && result.bestWpm !== null && <button id="race-best" type="button" className="btn btn-secondary" onClick={commands.raceBest}>
+            Race your best <span className="num"><Copy parts={[{ kind: 'speed', wpm: result.bestWpm }]} /></span>
+          </button>}
+          {result?.canShare && <ChallengeLink key={result.id} create={commands.challengeLink} />}
           <button id="result-drill" className="btn btn-secondary" type="button" hidden={!result?.drillLabel} onClick={commands.drill}>{result?.drillLabel ?? 'Drill'}</button>
           <button id="watch-replay" className="btn btn-ghost" type="button" data-action="watch-replay" hidden={!result?.replay} onClick={commands.watchReplay}>Watch replay</button>
         </div>

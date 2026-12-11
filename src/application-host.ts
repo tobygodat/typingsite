@@ -76,7 +76,8 @@ import { listenForSequence } from './egg.js';
 import * as account from './account.js';
 import { boardColumn, boardCurrent, optOutPending } from './friends-board.js';
 import { forgetRace, listRaceInvites } from './multiplayer.js';
-import { listChallenges } from './ghost-race.js';
+import { DUEL_PREFIX, ghostLink, readGhostLink } from './ghost-link.js';
+import { challengePayload, listChallenges } from './ghost-race.js';
 import { FOCUSES } from './learner.js';
 import { CORRECTION_LABELS, correctionLabel, dayKey, recordPracticeTime, comparableKind, evidenceRun, missedAndSlowWords, practiceTextConditions, recentAverage, recurringMissedWords, trendRun } from './insights.js';
 import { formatSpeed, showSpeed, speedFigure } from './units.js';
@@ -156,7 +157,15 @@ export async function attachApplication({ practice, learning, palette, settings:
   const STOP_HOLD_MS = 600;
 
   const onTape = () => document.body.dataset.tape === 'true';
-  const primaryFx = createTypingFx($('typing-wrap'), $('text-display'), { ensureCharacters: (index) => primaryTextView?.ensureForward(index), tape: onTape });
+
+  const primaryFx = createTypingFx($('typing-wrap'), $('text-display'), {
+    ensureCharacters: (index) => primaryTextView?.ensureForward(index), tape: onTape,
+    replayGap(gap) {
+      const count = Math.abs(gap);
+      $('ghost-gap').textContent = gap ? `${count} ${count === 1 ? 'char' : 'chars'} ${gap > 0 ? 'ahead' : 'behind'}` : 'Even';
+    },
+  });
+
   const race = challenge.local.state;
   const raceFx = challenge.local.fx;
   const setupRacePlayer = challenge.local.prepare;
@@ -423,6 +432,12 @@ export async function attachApplication({ practice, learning, palette, settings:
   function showBest() {
     const key = currentBestKey();
 
+    if (practice.sessionKind === 'challenge' && ghostResult.race) {
+      practice.presentIntro({ best: ['Not counted'], standing: { average: null, best: null, target: ghostResult.race.sender.wpm } });
+
+      return;
+    }
+
     const average = key ? recentAverage(learning.profile.runs, key)?.wpm ?? null : null;
 
     if (key && (practice.attempt?.conditions || conditions()).mode === 'code') {
@@ -629,13 +644,12 @@ export async function attachApplication({ practice, learning, palette, settings:
       missed: ['missed words', training.words?.recurring ? 'Practice words you keep missing' : 'Practice missed and slowest words', 'Doesn’t count toward your best.'],
       daily: ['daily challenge', 'Today’s passage', `${passage?.day} · resets at 00:00 UTC · ${passage?.firstDailyAttempt ? 'first attempt' : 'repeat attempt'}${passage?.firstDailyAttempt && !passage?.fresh ? ' · previously displayed passage' : ''}`],
       lesson: ['lesson', `Lesson ${lessons.index + 1} · ${keysLabel(indexed(LESSONS, lessons.index).keys)}`, lessonCopy(lessons.index, passage)],
-      challenge: ghostResult.race?.own ? ['ghost race', 'Race your best run', 'The ghost is your own recording. Not counted toward your best.']
+      challenge: ghostResult.race?.local === 'friend' ? ['friend challenge', 'Race a friend', 'Race their recording. Share a rematch link when you finish.']
+        : ghostResult.race?.local === 'best' ? ['ghost race', 'Race your best run', 'The ghost is your own recording. Not counted toward your best.']
         : ['ghost race', `Race ${ghostResult.race?.name}’s run`, 'Your first finish without a break is sent. Not counted toward your best.'],
     }[practice.sessionKind];
 
-    practice.presentIntro({ kicker: copy[0] });
-    practice.presentIntro({ title: copy[1] });
-    practice.presentIntro({ description: copy[2] });
+    practice.presentIntro({ kicker: copy[0], title: copy[1], description: copy[2] });
     document.body.dataset.session = practice.sessionKind;
     flushSync(() => practice.controls.publish({ ...practice.controls.getSnapshot(), visible: practice.sessionKind === 'practice' || practice.sessionKind === 'custom', bookPage: bookPlace(learning.profile.runs, learning.preferences.book) + 1 }));
   
@@ -773,7 +787,11 @@ export async function attachApplication({ practice, learning, palette, settings:
     primaryCharacters = primaryTextView.characters;
     primaryFx.reset(primaryCharacters);
 
-    if (kind === 'challenge') primaryFx.ghost.replay(requireGhost().points);
+    if (kind === 'challenge') {
+      $('ghost-gap').textContent = '';
+      primaryFx.ghost.replay(requireGhost().points);
+    }
+
     armPace();
     renderKeyboard();
 
@@ -996,7 +1014,11 @@ export async function attachApplication({ practice, learning, palette, settings:
 
     switchView('results');
     renderCard(completed);
-    focusResult($(failedDrill(completed) ? 'result-drill' : 'run-again'));
+
+    if (completed.kind === 'challenge' && ghostResult.race?.local) {
+      scrollTo({ top: 0, behavior: 'instant' });
+      $('ghost-result-action').focus({ preventScroll: true });
+    } else focusResult($(failedDrill(completed) ? 'result-drill' : 'run-again'));
 
     stopHold = completed.stopped ? now() : null;
   }
@@ -1082,7 +1104,12 @@ export async function attachApplication({ practice, learning, palette, settings:
     const words = [...missed, ...slow.map((item) => item.word)];
     practice.commands.practiceWords = () => { training.baseline = completed; startWordPractice(words); };
 
+    const shareable = challengePayload(completed);
+    const best = ghostLaunch.bestFor(completed, shareable);
+
     flushSync(() => practice.result.publish({
+      bestWpm: best?.score.wpm ?? null, personalBest: learning.profile.bests[key]?.attemptId === completed.id,
+      canShare: Boolean(shareable && shareable.trace.e > 0),
       id: completed.id, counted, wpm: rateShown(completed) ? replay.score.wpm : null,
       accuracy: replay.score.accuracy, seconds: (replay.elapsedMs / 1000).toFixed(1),
       consistency: consistency(completed, replay) ?? null,
@@ -1093,14 +1120,14 @@ export async function attachApplication({ practice, learning, palette, settings:
       note: copyParts([uncounted, uncounted && unsaved ? ' ' : '', unsaved]),
       words: wordHistory(completed, replay).map((item) => ({ ...item, wpm: rateShown(completed) ? item.wpm : null })),
       practiceWords: words, drillLabel: '',
-      againLabel: practice.sessionKind === 'daily' ? 'Type it again' : counted && completed.conditions?.mode === 'book' && completed.kind !== 'drill' ? 'Next page' : 'Run again',
+      againLabel: completed.kind === 'challenge' && ghostResult.race?.local ? 'New test' : practice.sessionKind === 'daily' ? 'Type it again' : counted && completed.conditions?.mode === 'book' && completed.kind !== 'drill' ? 'Next page' : 'Run again',
       replay: Boolean(completed.events?.length) && comparableKind(completed.kind), graph: rateShown(completed),
     }));
     renderResultDrill(completed);
     renderDaily();
     const failure = completed.failed ? (completed.kind === 'drill' ? 'Drill' : 'Run') + ' failed, ' + completed.failed + '. ' : stopped ? plain(stopped) + '. ' : '';
     ghostResult.show(completed.kind === 'challenge');
-    renderGhostOffer(completed);
+    renderGhostOffer(completed, shareable);
     announce([failure + speed + ', ' + replay.score.accuracy + '% accuracy.',
       repeated ? 'Repeated text, not counted toward your best.' : '',
       saved ? '' : 'Couldn’t save on this device.'].filter(Boolean).join(' '));
@@ -1701,6 +1728,19 @@ export async function attachApplication({ practice, learning, palette, settings:
     document.addEventListener('beforeinput', () => { typedCount += 1; }, { capture: true, signal: lifetime.signal });
     practice.commands.watchReplay = () => practice.replay.open(practice.shownResult);
     practice.commands.runAgain = runAgain;
+    practice.commands.raceBest = () => {
+      const best = practice.shownResult && ghostLaunch.bestFor(practice.shownResult);
+
+      if (best) ghostLaunch.local(best, 'best');
+      else showAccountToast('That best run is no longer on this device.');
+    };
+
+    practice.commands.challengeLink = async () => {
+      const run = practice.shownResult;
+      const ghost = run && (run.kind === 'challenge' ? ghostResult.rematchLink(run) : challengePayload(run));
+
+      return ghost ? ghostLink(ghost, location.href) : null;
+    };
 
     const heldAfterStop = () => {
       if (stopHold === null) return false;
@@ -1995,7 +2035,9 @@ export async function attachApplication({ practice, learning, palette, settings:
     const onInput = active === $('typing-input');
     const onLocalRace = active === $('race-input');
     const onPage = !active || active === document.body || active === document.documentElement;
-    const onResult = event.key !== 'Tab' && view === 'results' && (active === $('run-again') || active === $('results-heading'));
+
+    const onResult = event.key !== 'Tab' && view === 'results' && (active === $('run-again') || active === $('results-heading')
+      || (active === $('ghost-result-action') && Boolean(ghostResult.race?.local)));
 
     if (!onInput && !onLocalRace && !onResult && !(onPage && (view === 'practice' || view === 'results'))) return false;
 
@@ -2011,7 +2053,8 @@ export async function attachApplication({ practice, learning, palette, settings:
   }
 
   function restartTest() {
-    if (document.body.dataset.view === 'results') runAgain();
+    if (document.body.dataset.view === 'results' && practice.sessionKind === 'challenge' && ghostResult.race?.local) ghostResult.action();
+    else if (document.body.dataset.view === 'results') runAgain();
     else if (composeOpen) compose.restart();
     else resetSession(practice.sessionKind, { focus: true });
   }
@@ -2472,7 +2515,33 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   renderDaily();
 
-  resetSession('practice', { focus: matchMedia('(hover: hover) and (pointer: fine)').matches });
+  async function openDuel() {
+    const hash = location.hash;
+
+    if (location.search || !hash.startsWith(DUEL_PREFIX)) return false;
+    const context = raceContext();
+    const ghost = await readGhostLink(hash);
+
+    if (lifetime.signal.aborted || hash !== location.hash) return false;
+    history.replaceState(history.state, '', location.pathname);
+
+    if (!ghost) showAccountToast('This challenge link is incomplete or invalid.');
+    else if (runInProgress() || onlineRace.pending || onlineRace.liveRoomId || context !== raceContext() || document.querySelector('dialog[open]')) {
+      showAccountToast('Open the challenge in a new tab to keep your current run.');
+    } else {
+      ghostLaunch.local(ghost, 'friend');
+
+      return true;
+    }
+
+    return false;
+  }
+
+  if (!location.hash.startsWith(DUEL_PREFIX) || !await openDuel()) {
+    resetSession('practice', { focus: matchMedia('(hover: hover) and (pointer: fine)').matches });
+  }
+
+  window.addEventListener('hashchange', () => { void openDuel(); }, { signal: lifetime.signal });
 
   inbox.configure({
     isRunning: runInProgress,

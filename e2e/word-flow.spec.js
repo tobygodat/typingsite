@@ -436,3 +436,24 @@ test('a timed fluid run full of skipped words goes out as a ghost with every wor
   expect(row.passage.length, 'the passage runs at least as far as the caret').toBeGreaterThanOrEqual(reach - 1);
   expect(Math.abs(row.sender.wpm - cardWpm), `sent ${row.sender.wpm}, the card says ${cardWpm}`).toBeLessThanOrEqual(1);
 });
+
+test('the spring moves in the first animation frame after input @compat', async ({ page }) => {
+  await openApp(page);
+
+  const movement = await page.evaluate(async () => {
+    const frame = () => new Promise((resolve) => { requestAnimationFrame(resolve); });
+    const caret = document.querySelector('#text-display .caret');
+    const input = document.getElementById('typing-input');
+    input.focus();
+    await frame();
+    await frame();
+    const before = caret.style.transform;
+    const data = document.getElementById('accessible-passage').textContent[0];
+    input.dispatchEvent(new InputEvent('beforeinput', { data, inputType: 'insertText', cancelable: true, bubbles: true }));
+    await frame();
+
+    return { before, after: caret.style.transform };
+  });
+
+  expect(movement.after).not.toEqual(movement.before);
+});

@@ -44,6 +44,7 @@ export function NativeLiveStats({ practice }: { practice: PracticeSession }) {
     <div className="live-stat cell"><span className="cell-label" data-speed-unit=""></span><p className="cell-value"><strong id="live-wpm" className="num cell-figure" data-bare=""></strong></p></div>
     <div className="live-stat cell"><span className="cell-label">accuracy</span><p className="cell-value"><strong id="live-accuracy" className="num cell-figure"></strong><span className="cell-unit">%<span className="sr-only"> input accuracy</span></span></p></div>
     <StandingCell standing={intro.standing} />
+    <span id="ghost-gap" className="num" title="Distance between carets. The result counts correct characters."></span>
     <small id="pace-label" className="pace-label" hidden={!intro.paceVisible}><Copy parts={intro.pace} /></small>
   </div>;
 }
@@ -52,6 +53,8 @@ export function NativeLiveStats({ practice }: { practice: PracticeSession }) {
 function StandingCell({ standing }: { standing: Standing }) {
   const figure = (wpm: number | null) => wpm === null ? '—' : <Copy parts={[{ kind: 'speed', wpm, bare: true, whole: true }]} />;
   const empty = standing.average === null && standing.best === null;
+
+  if (standing.target !== undefined) return <div className="ghost-target">ghost · <Copy parts={[{ kind: 'speed', wpm: standing.target }]} /></div>;
 
   return <div id="live-standing" className="standing-stat cell"><span className="cell-label">avg · best</span><p className="cell-value"><b className="num cell-figure" data-empty={empty ? '' : undefined}>{empty ? '—' : <>{figure(standing.average)} · {figure(standing.best)}</>}</b></p></div>;
 }
