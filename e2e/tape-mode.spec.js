@@ -496,8 +496,10 @@ test.describe('reduced motion', () => {
 });
 
 test('switching layouts mid-run keeps the run going and the caret in view', async ({ page }) => {
+  // At 1280px some passages still fit in five lines at the 320-character trim check.
+  // Start narrower so there are always full lines to trim before switching to tape.
+  await page.setViewportSize({ width: 1024, height: 800 });
   await openApp(page);
-  // The largest text size, so 340 letters run past the fourth line and the lines above trim.
   await openSettings(page);
   await chooseSetting(page, 'font-size', '36');
   await page.keyboard.press('Escape');
