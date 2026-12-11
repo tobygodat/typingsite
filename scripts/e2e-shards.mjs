@@ -91,7 +91,7 @@ export function split(tests, durations, total) {
 }
 
 function playwright(args) {
-  const result = spawnSync('npx', ['playwright', 'test', ...args, '--reporter=json'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const result = spawnSync('bunx', ['playwright', 'test', ...args, '--reporter=json'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 
   if (result.status !== 0) throw new Error(`playwright test ${args.join(' ')} exited ${result.status}\n${result.stderr}`);
 

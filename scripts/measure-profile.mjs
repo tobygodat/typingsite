@@ -2,7 +2,7 @@
 // engine and retention, then measures the row (which keeps no recordings) and the device cache, a push's
 // merge, signature and stringify work, and the request a push sends. Seeded, so reruns build the same
 // profiles. Copies are written as they are from CONDITION_SETS_FROM, each conditions set once (add --inline for
-// the shape written before it). Run: node scripts/measure-profile.mjs (add --json for machine-readable output).
+// the shape written before it). Run: node --import tsx scripts/measure-profile.mjs (add --json for machine-readable output).
 import { performance } from 'node:perf_hooks';
 import { gzipSync } from 'node:zlib';
 import { CONDITION_SETS_FROM, mergeAndHold, mergeSynced, rowCopy, sameProfile, sameRow, stampProfile, storedCopy, syncSignature, withConditionSets } from '../src/account.js';

@@ -74,8 +74,11 @@ test('Race setup shows the practice setup in the practice controls, and what it 
   const mode = (name) => options.getByRole('button', { name, exact: true });
   await expect(mode('words')).toHaveAttribute('aria-pressed', 'true');
   await expect(options.getByRole('button', { name: '25 words' })).toHaveAttribute('aria-pressed', 'true');
-  expect(await options.locator('.segmented').evaluateAll((groups) => groups.map((group) => group.className)))
-    .toEqual(await page.locator('.practice-rail .mode-options, #duration-options').evaluateAll((groups) => groups.map((group) => group.className)));
+  // Control glide removes no-anim two frames after positioning a newly opened group.
+  const practice = page.locator('.practice-rail .mode-options, #duration-options');
+  await expect(practice).toHaveCount(2);
+  await expect(practice.and(page.locator('.no-anim'))).toHaveCount(0);
+  await expect(options.locator('.segmented')).toHaveClass(await practice.evaluateAll((groups) => groups.map((group) => group.className)));
   await expect(options.locator('[id]')).toHaveCount(0);
   await mode('time').click();
   await options.getByRole('button', { name: '15 seconds' }).click();

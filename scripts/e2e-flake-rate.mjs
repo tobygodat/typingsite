@@ -45,7 +45,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'flake-rate-'));
 const trace = process.env.TRACE ? ['--trace=retain-on-failure'] : [];
 
 async function runTargets() {
-  const playwright = (args, env, stdio) => spawn('npx', ['playwright', 'test', ...args], { env: { ...process.env, E2E_BROWSERS: browser, ...env }, stdio });
+  const playwright = (args, env, stdio) => spawn('bunx', ['playwright', 'test', ...args], { env: { ...process.env, E2E_BROWSERS: browser, ...env }, stdio });
   const exited = (child) => new Promise((resolve) => { child.on('exit', resolve); });
   let loading = loadWorkers > 0;
   let loadRuns = 0;

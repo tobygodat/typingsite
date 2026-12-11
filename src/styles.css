@@ -674,6 +674,8 @@ kbd {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
+/* A full-page capture of a scrolled page can include fixed elements above the viewport. */
+.skip-link:not(:focus) { clip-path: inset(50%); }
 .skip-link:focus { transform: translateY(0); }
 
 
@@ -3054,6 +3056,8 @@ body[data-view="results"] :is(.typing-form, .shortcut-row) { display: none; }
 .q-row:focus-visible { outline-offset: -2px; }
 .q-n { display: grid; place-items: center; color: var(--muted); font: 400 var(--text-caption)/1.4 var(--font-mono); }
 .q-unit { font: 500 var(--text-lead)/1.2 var(--font-mono); white-space: nowrap; }
+.is-just .q-row { grid-template-columns: var(--space-4) minmax(var(--space-10), max-content) 1fr; }
+.is-just .q-unit { white-space: normal; }
 .is-general .q-unit { grid-column: 2 / -1; font: inherit; }
 .q-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-small); }
 .q-cost { color: var(--text); font: 500 var(--text-mono)/1.4 var(--font-mono); white-space: nowrap; font-variant-numeric: tabular-nums; }

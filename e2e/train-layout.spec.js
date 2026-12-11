@@ -246,6 +246,22 @@ test('after one short run the open step is a general drill, stated plainly, with
   await expect(page.locator('#comparison-unit')).toHaveText('General drill');
   await expect(page.locator('#comparison-status')).toBeFocused();
   await expect(page.locator('#train-drilled > .is-just .q-row')).toHaveAttribute('aria-pressed', 'true');
+  const row = page.locator('#train-drilled > .is-just');
+
+  for (const width of [1280, 768, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+
+    const labelEnd = await row.locator('.q-unit').evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+
+      return range.getBoundingClientRect().right;
+    });
+
+    const state = await row.locator('.q-state').boundingBox();
+    expect(labelEnd, String(width)).toBeLessThan(state.x);
+    expect(state.x + state.width).toBeLessThanOrEqual(width);
+  }
 });
 
 test('with history the queue opens on the learner’s target with its figures, the next three cost less, and the drilled steps fold under it, as Progress lists them', async ({ page, supabase }) => {
