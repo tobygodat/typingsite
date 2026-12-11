@@ -28,8 +28,8 @@ import { ResultsCard } from './results-card.js';
 
 export function App({ practice, learning, palette, settings, compose, quoteFilters, themeEditor, wallpaper, accounts, deletion, inbox, friendsBoard, suggestion, importing, release, historyClear, onlineRace, editors, lengthEditor, challenge, navigation, ghostOffer, ghostResult, displayedUnits }: Application) {
   useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
-  const intro = useSyncExternalStore(practice.intro.subscribe, practice.intro.getSnapshot, practice.intro.getSnapshot);
-  const controls = useSyncExternalStore(practice.controls.subscribe, practice.controls.getSnapshot, practice.controls.getSnapshot);
+  const kind = useSyncExternalStore(practice.intro.subscribe, () => practice.intro.getSnapshot().kind, () => practice.intro.getSnapshot().kind);
+  const composing = useSyncExternalStore(practice.controls.subscribe, () => practice.controls.getSnapshot().composing, () => practice.controls.getSnapshot().composing);
   const view = useSyncExternalStore(navigation.view.subscribe, navigation.view.getSnapshot, navigation.view.getSnapshot);
   const shown = view.screen === 'results' ? 'practice' : view.screen;
   const restartLabel = bindingLabel(view.keys.restart);
@@ -91,13 +91,13 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
     </div>
 
     <main id="main-content">
-      <section id="typing-screen" className="screen typing-screen" data-screen="practice" data-session={intro.kind} aria-labelledby="session-title" hidden={shown !== 'practice'}>
+      <section id="typing-screen" className="screen typing-screen" data-screen="practice" data-session={kind} aria-labelledby="session-title" hidden={shown !== 'practice'}>
         <PracticeControls practice={practice} quoteFilters={quoteFilters} lengthEditor={lengthEditor} />
 
         <CustomTextEditor controller={editors} />
         <ManualTargetEditor controller={editors} />
 
-        <form id="typing-form" className="typing-form" autoComplete="off" hidden={controls.composing}>
+        <form id="typing-form" className="typing-form" autoComplete="off" hidden={composing}>
           <div className="measure-row">
             <PracticeIntro practice={practice} />
           </div>
@@ -124,15 +124,15 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
         </form>
 
         <div id="practice-result" className="results-layout practice-result">
+          <GhostResult controller={ghostResult} />
           <ResultsCard practice={practice} />
 
           <div id="result-more" className="result-more">
-            <GhostResult controller={ghostResult} />
             <GhostOffer controller={ghostOffer} />
           </div>
         </div>
 
-        <ComposeSurface compose={compose} visible={controls.composing} />
+        <ComposeSurface compose={compose} visible={composing} />
 
         <div className="shortcut-row key-hint" aria-hidden="true">
           <span className="compose-shortcut"><kbd className="mod-key">{view.mac ? '⌘' : 'ctrl'}</kbd><kbd>enter</kbd> done</span>

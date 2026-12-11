@@ -1,7 +1,9 @@
 import { accountLifetime } from './async-runtime.js';
-import { challengeConditions, getChallenge, ghostPoints, validTrace } from './ghost-race.js';
-import { challengePayload } from './ghost-race.js';
-import { CORPUS_VERSION } from './typing.js';
+import { challengeConditions, challengePayload, getChallenge, ghostPoints, validTrace } from './ghost-race.js';
+import type { PlayableGhost } from './ghost-link.js';
+import { bestRun } from './insights.js';
+import type { SealedRun } from './practice-session.js';
+import { conditionKey, CORPUS_VERSION } from './typing.js';
 import { DEFAULT_WORD_LIST } from './words.js';
 import { isRecord } from './domain-values.js';
 import type { LearningStore } from './learning-store.js';
@@ -104,24 +106,52 @@ export function createGhostLaunch(accounts: AccountSession, online: OnlineRaceCo
     return best;
   }
 
-  function own() {
-    if (disposed) return;
-    const best = ownBest();
+  function bestFor(completed: SealedRun, current?: PlayableGhost | null) {
+    if (!bestRun(completed) || completed.adaptive) return null;
+    const key = conditionKey(completed.conditions);
+    const best = learning.profile.bests[key];
 
-    if (!best || onlineRoomFirst()) return;
+    if (!best?.attemptId) return null;
+    const run = learning.profile.attempts.find((item) => item.id === best.attemptId);
+
+    if (!run || !bestRun(run) || run.adaptive || !isRecord(run.conditions) || conditionKey(run.conditions) !== key) return null;
+    const ghost = run.id === completed.id && current !== undefined ? current : challengePayload(run);
+
+    if (!ghost || best.wpm <= 0) return null;
+
+    if (ghost.score.wpm === best.wpm) return ghost;
+    // Ghost clocks round to whole milliseconds. A short test can round across
+    // a WPM boundary even with the exact recording that set the saved best.
+    const summary = run.summary;
+
+    if (!isRecord(summary) || !isRecord(summary.score) || summary.score.wpm !== best.wpm
+      || typeof summary.elapsedMs !== 'number' || Math.round(summary.elapsedMs) !== ghost.score.elapsedMs) return null;
+
+    return { ...ghost, score: { ...ghost.score, wpm: best.wpm } };
+  }
+
+  function local(ghost: PlayableGhost, opponent: 'best' | 'friend') {
+    if (disposed || onlineRoomFirst() || typeof ghost.passage !== 'string') return;
+    request = null;
     ports.beforeStart();
-
-    if (typeof best.passage !== 'string') throw new TypeError('A native ghost race requires recorded text');
-    result.race = { id: null, own: true, name: 'Your best run', passage: best.passage, conditions: best.conditions, duration: best.duration,
-      points: ghostPoints(best.trace, best.passage.length), sender: best.score, result: null, run: null, state: 'ready' };
+    result.race = { id: null, local: opponent, name: opponent === 'best' ? 'Your best run' : 'Your friend',
+      passage: ghost.passage, conditions: ghost.conditions, duration: ghost.duration,
+      points: ghostPoints(ghost.trace, ghost.passage.length), sender: ghost.score, result: null, run: null, state: 'ready' };
     training.baseline = null;
     training.context = null;
-    ports.practice();
     ports.reset();
   }
 
+  function own() {
+    const best = ownBest();
+
+    if (!best || disposed || onlineRoomFirst()) return;
+    ports.practice();
+    local(best, 'best');
+  }
+
   return {
-    start, own, ownBest,
+    start, own, ownBest, bestFor, local,
     runChanged() {
       if (disposed || !heldError || ports.running()) return;
       const message = heldError;

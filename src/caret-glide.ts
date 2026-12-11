@@ -28,11 +28,16 @@ export const CARET_SPRING = { omega: 38, settle: 0.1, settleSpeed: 2, maxSettleM
 
 export interface SpringState { x: number; v: number }
 
+// At 150 wpm (80 ms between keys) shorten the tail of each step. A pause
+// restores the slower glide without changing the user's motion preference.
+export function typingFrequency(intervalMs: number) {
+  return CARET_SPRING.omega + 22 * Math.max(0, Math.min(1, (180 - intervalMs) / 100));
+}
+
 // The exact solution of the critically damped spring over dtS seconds, not a numerical step, so any
 // frame rate and any dropped frame land on the same curve and can never diverge.
-export function springStep({ x, v }: SpringState, target: number, dtS: number): SpringState {
+export function springStep({ x, v }: SpringState, target: number, dtS: number, omega: number = CARET_SPRING.omega): SpringState {
   const t = Number.isFinite(dtS) ? Math.max(0, dtS) : 0;
-  const { omega } = CARET_SPRING;
   const offset = x - target;
   const slope = v + omega * offset;
   const decay = Math.exp(-omega * t);

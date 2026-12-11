@@ -310,17 +310,19 @@ export function normalizeProfile(stored: unknown): HydratedProfile {
 
   if (Object.keys(preferencesAt).length) profile.preferencesAt = preferencesAt;
 
+  // Stored bests are kept exactly as saved, including any an exhausted quote pool set before repeat quotes:
+  // only a run from now on needs fresh text to set one (storeAttempt).
+  const bests = isRecord(parsed.bests)
+    ? Object.fromEntries(Object.entries(parsed.bests).filter((entry): entry is [string, HistoricalRecord & { wpm: number }] => isRecord(entry[1]) && typeof entry[1].wpm === 'number' && Number.isFinite(entry[1].wpm)))
+    : {};
+
   return Object.assign(profile, {
-    attempts: retainTraces(settleDailyFirsts(traces)),
+    attempts: retainTraces(settleDailyFirsts(traces), { bests }),
     ...retainHistory(settleDailyFirsts(records), validPracticeDays(parsed.practiceDays)),
     runCounts: retainRunCounts(parsed.runCounts),
     loops: recordsOf(parsed.loops),
     seenTextIds: Array.isArray(parsed.seenTextIds) ? parsed.seenTextIds.filter((id: unknown): id is string => typeof id === 'string') : [],
-    // Stored bests are kept exactly as saved, including any an exhausted quote pool set before repeat quotes:
-    // only a run from now on needs fresh text to set one (storeAttempt).
-    bests: isRecord(parsed.bests)
-      ? Object.fromEntries(Object.entries(parsed.bests).filter((entry): entry is [string, HistoricalRecord & { wpm: number }] => isRecord(entry[1]) && typeof entry[1].wpm === 'number' && Number.isFinite(entry[1].wpm)))
-      : {},
+    bests,
     lessons: normalizeLessonProgress(parsed.lessons),
     compositions: normalizeCompositions(parsed.compositions),
   });

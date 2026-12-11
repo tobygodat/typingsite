@@ -22,6 +22,7 @@ export function createNavigation() {
     view,
     configure(next: NavigationPorts) { ports = next; },
     show(screen: AppView) {
+      if (view.getSnapshot().screen === screen && document.body.dataset.view === screen) return;
       document.body.dataset.view = screen;
       flushSync(() => view.publish({ ...view.getSnapshot(), screen }));
     },

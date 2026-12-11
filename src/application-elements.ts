@@ -7,6 +7,8 @@ const HOST_TAGS = {
   "keybinding-restart": "input",
   "result-drill": "button",
   "run-again": "button",
+  "ghost-gap": "span",
+  "ghost-result-action": "button",
   "accessible-passage": "span",
   "account": "details",
   "account-trigger": "summary",

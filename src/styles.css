@@ -1974,6 +1974,12 @@ body[data-session="retest"] .standard-options { display: none; }
 .live-stats .standing-stat .cell-figure { color: var(--muted); font-weight: 400; }
 body[data-running="true"] .timer-stat :is(.cell-value, .cell-figure) { color: var(--accent); }
 body[data-running="true"] .standing-stat { opacity: 0; }
+.ghost-target, #ghost-gap { margin-left: auto; white-space: nowrap; }
+#ghost-gap, body[data-running="true"] .ghost-target { display: none; }
+body[data-session="challenge"][data-running="true"] #ghost-gap { display: block; color: var(--text); }
+@media (max-width: 520px) {
+  body[data-session="challenge"] .live-stats .live-stat:not(.timer-stat) { display: none; }
+}
 /* Composing's clock reads like the readouts. */
 .compose-side .live-stat { display: flex; align-items: baseline; gap: 6px; color: var(--muted); font: var(--text-mono)/1 var(--font-mono); }
 .compose-side .live-stat strong { color: var(--accent); font: 500 var(--text-title)/1.15 var(--font-app); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
@@ -2988,6 +2994,10 @@ body[data-view="results"] :is(.typing-form, .shortcut-row) { display: none; }
   /* When the whole card doesn't fit under the dock, the row still shows the card's foot below it. */
   scroll-margin-bottom: calc(var(--space-8) + var(--space-4));
 }
+.result-best, #race-best .num { color: var(--accent); }
+#race-best .num { margin-inline-start: var(--space-2); }
+.challenge-link svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.6; margin-inline-end: var(--space-2); }
+.challenge-url { min-width: 0; width: 100%; grid-column: 1 / -1; font: var(--text-small)/1.5 var(--font-mono); }
 .result-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .result-buttons .btn { font-size: var(--text-small); font-weight: 400; }
 .result-buttons .btn-primary { font-weight: 500; }
@@ -3001,7 +3011,11 @@ body[data-view="results"] :is(.typing-form, .shortcut-row) { display: none; }
   .run-card-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .run-card-facts .cell { padding-block: var(--space-2); }
   #result-wpm { font-size: var(--text-display); }
-  .run-card-trace .speed-graph { height: calc(var(--result-trace) * 0.75); }
+  .run-card-trace .speed-graph { height: calc(var(--result-trace) * 0.6); }
+  .run-card-words { max-height: calc(var(--text-small) * 1.75 * 2 + var(--space-1) * 2); }
+  #race-best .num, .result-buttons .challenge-link svg { display: none; }
+  .result-buttons .challenge-link { letter-spacing: -0.01em; }
+  .ghost-actions .btn { padding-inline: var(--space-3); font-size: var(--text-small); }
 }
 
 .result-more { min-width: 0; display: grid; gap: var(--space-8); }
@@ -3236,10 +3250,10 @@ body[data-view="results"] :is(.typing-form, .shortcut-row) { display: none; }
 .result-note:empty { display: none; }
 
 /* The ghost race result reads like the race results, under a hairline. */
-.ghost-result {
-  padding-top: var(--space-8);
-  border-top: 1px solid var(--hairline);
-}
+.ghost-result { min-width: 0; }
+.ghost-finish, .ghost-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.ghost-finish .num { color: var(--accent); font-size: var(--text-name); }
+.ghost-actions:has(.btn:not([hidden])) { margin-top: var(--space-4); }
 
 .ghost-result h2 {
   margin: 0;
@@ -3298,12 +3312,12 @@ body[data-view="results"] :is(.typing-form, .shortcut-row) { display: none; }
 .ghost-offer > .result-note { margin: var(--space-3) 0 0; }
 .ghost-offer > .field-error:empty { display: none; }
 
-.ghost-result .race-results { margin-top: var(--space-6); }
+.ghost-result .race-results { margin-top: var(--space-2); }
 .ghost-result .race-result-row { grid-template-columns: minmax(0, 1fr) repeat(3, auto); gap: var(--space-2) var(--space-6); padding: var(--space-4) 0; }
 .ghost-result .race-result-row strong { overflow-wrap: anywhere; }
 .ghost-result > p { margin: var(--space-4) 0 0; color: var(--muted); font-size: var(--text-small); }
 .ghost-result > p:empty { display: none; }
-.ghost-result > .btn { margin-top: var(--space-4); }
+
 
 /* ── Progress ───────────────────────────────────────────────────────────── */
 
@@ -4569,10 +4583,11 @@ button.pair-chip { border-color: color-mix(in srgb, var(--danger) 45%, var(--hai
   .page-heading h1, .section-heading h1 { font-size: 38px; }
   /* The page's scroll padding already keeps the row clear of the dock. */
   .result-actions { scroll-margin-bottom: 0; }
-  /* Run again takes the row; the drill and the replay share the next, so the actions stay above the dock. */
+  /* Keep pairs of actions above the dock. */
   .result-buttons { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
   .result-buttons .btn, .result-buttons .btn:not(.btn-ghost) { min-width: 0; padding-inline: var(--space-2); }
-  .result-buttons .btn-primary, .result-buttons .btn[hidden] + .btn, .result-buttons .btn:has(+ .btn[hidden]) { grid-column: 1 / -1; }
+  .result-buttons .btn-primary, .result-buttons .btn[hidden] + .btn, .result-buttons .btn:has(+ .btn[hidden]):not(.challenge-link) { grid-column: 1 / -1; }
+  .result-buttons:not(:has(#race-best)) .challenge-link { grid-column: 1 / -1; }
   .result-context { text-align: start; }
   .history-summary { grid-template-columns: 1fr 1fr; gap: var(--space-3) var(--space-4); }
   .history-main { grid-column: 1 / -1; }

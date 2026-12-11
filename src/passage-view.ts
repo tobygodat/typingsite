@@ -29,45 +29,69 @@ function markWords(characters: HTMLSpanElement[], position: number) {
   }
 }
 
-// tape: whether the passage is on one line (tape mode), which changes how passed text is trimmed.
-export function renderText(display: HTMLElement, text: string, { tape = () => false }: { tape?: () => boolean } = {}) {
+// Build detached letters once. Only mounting a passage makes it visible or gives it a caret.
+export function prepareText(text: string) {
   const words = text.split(' ');
-  const characters: HTMLSpanElement[] = [];
-  const characterWords: number[] = [];
+  const indexes = wordIndexes(text);
+  const elements: HTMLSpanElement[] = [];
+  const characters = new Array<HTMLSpanElement>(text.length);
   const groups: HTMLSpanElement[][] = [];
+  let position = 0;
+
+  // Long timed tests supply thousands of words. Materialise only the next window,
+  // keeping the full logical length for the pacer and for jumps in a replay.
+  function buildUntil(end: number) {
+    while (groups.length < end) {
+      const index = groups.length;
+      const group = document.createElement('span');
+      group.className = 'word';
+      group.dataset.wordIndex = String(index);
+      elements.push(group);
+      const nodes = [group];
+      groups.push(nodes);
+
+      for (const letter of words[index] ?? '') {
+        const span = document.createElement('span');
+        span.className = 'char';
+        span.textContent = letter;
+        group.append(span);
+        characters[position++] = span;
+      }
+
+      if (index < words.length - 1) {
+        const space = document.createElement('span');
+        space.className = 'char';
+        space.textContent = ' ';
+        nodes.push(space);
+        characters[position++] = space;
+      }
+    }
+  }
+
+  buildUntil(Math.min(100, words.length));
+  characters[0]?.classList.add('current');
+  passageWords.set(characters, { indexes, elements, current: -1, next: -1 });
+  markWords(characters, 0);
+
+  const wordAt = (at: number) => (indexes[at] ?? 0) + (text[at] === ' ' ? 1 : 0);
+
+  return { text, groups, characters, wordAt, buildUntil, wordCount: words.length };
+}
+
+interface RenderOptions { tape?: () => boolean; prepared?: ReturnType<typeof prepareText> }
+
+export function renderText(display: HTMLElement, text: string, { tape = () => false, prepared }: RenderOptions = {}) {
+  const { groups, characters, wordAt, buildUntil, wordCount } = prepared?.text === text ? prepared : prepareText(text);
   let renderedWords = 0;
   let firstRenderedWord = 0;
   let lastTrimPosition = 0;
   let lastPosition = 0;
   const extraSpans = new Map<number, HTMLSpanElement[]>();
 
-  words.forEach((word, wordIndex) => {
-    const group = document.createElement('span');
-    group.className = 'word';
-    group.dataset.wordIndex = String(wordIndex);
-
-    for (const letter of word) {
-      const span = document.createElement('span');
-      span.className = 'char';
-      span.textContent = letter;
-      group.append(span);
-      characters.push(span);
-      characterWords.push(wordIndex);
-    }
-
-    if (wordIndex < words.length - 1) {
-      const space = document.createElement('span');
-      space.className = 'char';
-      space.textContent = ' ';
-      groups.push([group, space]);
-      characters.push(space);
-      characterWords.push(wordIndex + 1);
-    } else groups.push([group]);
-  });
-
-  function appendWords(wordCount: number) {
+  function appendWords(count: number) {
     const fragment = document.createDocumentFragment();
-    const end = Math.min(groups.length, renderedWords + wordCount);
+    const end = Math.min(wordCount, renderedWords + count);
+    buildUntil(end);
 
     while (renderedWords < end) {
       fragment.append(...groups[renderedWords] ?? []);
@@ -78,7 +102,7 @@ export function renderText(display: HTMLElement, text: string, { tape = () => fa
   }
 
   function ensureForward(position: number) {
-    const targetWord = characterWords[Math.min(position + 160, characters.length - 1)] || 0;
+    const targetWord = wordAt(Math.min(position + 160, characters.length - 1));
 
     if (targetWord >= renderedWords) appendWords(Math.max(80, targetWord - renderedWords + 1));
   }
@@ -130,9 +154,6 @@ export function renderText(display: HTMLElement, text: string, { tape = () => fa
 
   display.replaceChildren();
   appendWords(100);
-  characters[0]?.classList.add('current');
-  passageWords.set(characters, { indexes: wordIndexes(text), elements: groups.flatMap((group) => group.slice(0, 1)), current: -1, next: -1 });
-  markWords(characters, 0);
 
   return {
     characters,
@@ -146,7 +167,7 @@ export function renderText(display: HTMLElement, text: string, { tape = () => fa
       }
 
       for (const [end, letters] of extras) {
-        const word = groups[characterWords[end - 1] ?? -1]?.[0];
+        const word = groups[wordAt(end - 1)]?.[0];
 
         if (!word) continue;
         const spans = extraSpans.get(end) ?? [];
@@ -168,7 +189,7 @@ export function renderText(display: HTMLElement, text: string, { tape = () => fa
       }
     },
     ensureAhead(position: number) {
-      const currentWord = characterWords[Math.min(position, characters.length - 1)] || 0;
+      const currentWord = wordAt(Math.min(position, characters.length - 1));
       const back = position < lastPosition;
       lastPosition = position;
 

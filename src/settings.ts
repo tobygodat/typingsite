@@ -1,3 +1,4 @@
+import { hasKey } from './domain-values.js';
 import { createPaceControls } from './pace-controls.js';
 import { createKeybindingEditor } from './keybinding-editor.js';
 import { flushSync } from 'react-dom';
@@ -52,7 +53,10 @@ export function createSettings() {
   return {
     pace: createPaceControls(),
     view, select, category,
-    present(patch: Partial<SettingsPresentation>) { const current = view.getSnapshot();
+    present(patch: Partial<SettingsPresentation>) {
+      const current = view.getSnapshot();
+
+      if (Object.entries(patch).every(([key, value]) => hasKey(current.presentation, key) && current.presentation[key] === value)) return;
 
       flushSync(() => view.publish({ ...current, presentation: { ...current.presentation, ...patch } }));
     },

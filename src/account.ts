@@ -628,7 +628,7 @@ export const MAX_STORED_ATTEMPTS = 24;
 // after a save or merge. Items are never edited once stored, so an id names one record everywhere.
 // A new collection is added here and nowhere else.
 export const HISTORY = {
-  attempts: { at: 'at', keep: (items: HistoryRecord[]) => retainTraces(items) },
+  attempts: { at: 'at', keep: (items: HistoryRecord[], bests?: MergeProfile['bests']) => retainTraces(items, { bests }) },
   runs: { at: 'at', keep: (items: HistoryRecord[]) => retainRuns(items) },
   loops: { at: 'at', keep: (items: HistoryRecord[]) => items },
   // Composing practice's numbers (src/compose.js): never runs, never text, the newest MAX_COMPOSITIONS.
@@ -645,7 +645,7 @@ export function capHistory<T extends MergeProfile>(profile: T) {
   Object.assign(profile, retainHistory(list(profile.runs), validPracticeDays(profile.practiceDays)));
   profile.runCounts = retainRunCounts(profile.runCounts);
 
-  for (const name of HISTORY_NAMES) if (name !== 'runs') profile[name] = HISTORY[name].keep(list(profile[name]));
+  for (const name of HISTORY_NAMES) if (name !== 'runs') profile[name] = HISTORY[name].keep(list(profile[name]), profile.bests);
 
   return profile;
 }
@@ -1013,22 +1013,6 @@ export function mergeSynced(local: MergeProfile, cloud: MergeProfile): MergeProf
       && takesTheirs(local.updatedAt || '', cloud.updatedAt || '', mineValue, theirValue))) Object.assign(merged, { [key]: theirValue });
   }
 
-  for (const name of HISTORY_NAMES) {
-    const { keep } = HISTORY[name];
-    const byId = new Map<string, HistoryRecord>();
-
-    for (const item of [...mine[name], ...theirs[name]]) {
-      const id = recordId(item);
-      byId.set(id, byId.has(id) ? fuller(byId.get(id) || item, item) : item);
-    }
-
-    // Settled before the caps, so the day's earliest attempt is found even if the cap then drops it.
-    const union = settleDailyFirsts([...byId.values()].sort((a, b) => compareRelational(a.at || '', b.at || '') || compare(recordId(a), recordId(b))));
-
-    if (name === 'runs') Object.assign(merged, retainHistory(union, mergePracticeDays(mine, theirs, union)));
-    else merged[name] = keep(union);
-  }
-
   merged.bests = { ...theirs.bests };
 
   for (const [key, best] of Object.entries(mine.bests)) {
@@ -1048,6 +1032,22 @@ export function mergeSynced(local: MergeProfile, cloud: MergeProfile): MergeProf
     const best = { wpm, attemptId: run.id, at: run.at };
 
     if (bestRun(run) && Number.isFinite(best.wpm) && beatsBest(best, merged.bests[key])) merged.bests[key] = best;
+  }
+
+  for (const name of HISTORY_NAMES) {
+    const { keep } = HISTORY[name];
+    const byId = new Map<string, HistoryRecord>();
+
+    for (const item of [...mine[name], ...theirs[name]]) {
+      const id = recordId(item);
+      byId.set(id, byId.has(id) ? fuller(byId.get(id) || item, item) : item);
+    }
+
+    // Settled before the caps, so the day's earliest attempt is found even if the cap then drops it.
+    const union = settleDailyFirsts([...byId.values()].sort((a, b) => compareRelational(a.at || '', b.at || '') || compare(recordId(a), recordId(b))));
+
+    if (name === 'runs') Object.assign(merged, retainHistory(union, mergePracticeDays(mine, theirs, union)));
+    else merged[name] = keep(union, merged.bests);
   }
 
   merged.seenTextIds = [...new Set([...mine.seenTextIds, ...theirs.seenTextIds])];
