@@ -1071,20 +1071,25 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['narrow
     test.use({ viewport, ...phone });
 
     test('composing fits without sideways scroll and keeps 44px targets', async ({ page }, testInfo) => {
-      // The narrow phone checks the layout; the phone only takes the docs screenshot.
-      test.skip(viewport.width === 390 && !process.env.SCREENSHOTS, 'docs screenshots only; run with SCREENSHOTS=1');
       await page.emulateMedia({ colorScheme: 'dark' });
       await startPausedClock(page);
-      await chooseMore(page, 'mode-compose');
+      await page.locator('#mode-more-label').tap();
+      await expect(page.locator('#mode-compose')).toBeVisible();
+
+      for (const button of await page.locator('#mode-more button').all()) {
+        expect((await button.boundingBox()).height, await button.textContent()).toBeGreaterThanOrEqual(44);
+      }
+
+      await page.locator('#mode-compose').tap();
       await page.clock.runFor(50);
+      await expect(page.locator('#mode-more-label')).toHaveText('compose');
       await expect(page.locator('#compose-form')).toBeVisible();
       expect(await overflow(page)).toBeLessThanOrEqual(0);
 
-      for (const selector of ['#mode-compose', '[data-mode]', '#compose-done', '#compose-restart', '#compose-another']) {
-        const heights = await page.locator(selector).evaluateAll((nodes) => nodes.filter((node) => node.offsetParent).map((node) => node.getBoundingClientRect().height));
-        expect(heights.length, selector).toBeGreaterThan(0);
-
-        for (const height of heights) expect(height, selector).toBeGreaterThanOrEqual(44);
+      for (const selector of ['#mode-more-label', '#compose-done', '#compose-restart', '#compose-another']) {
+        const target = page.locator(selector);
+        await expect(target).toBeVisible();
+        expect((await target.boundingBox()).height, selector).toBeGreaterThanOrEqual(44);
       }
 
       // A tap on the field marks the session as touch input.

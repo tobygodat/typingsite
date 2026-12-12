@@ -465,14 +465,12 @@ test('desktop settings and the practice label, dark and light', async ({ page },
     await closeSettings(page);
     await expect(page.locator('#settings-dialog')).toBeHidden();
     await expect(page.locator('#minimum-note')).toBeVisible();
-    // The label takes its own line under the controls' rail, so the rail doesn't move: it keeps its place, its
-    // labels in line with the left edge of the passage's column (the rail is pulled out by its labels' inset).
+    // The minimums stay below the controls, aligned with the centered passage.
     const rail = await page.locator('.practice-rail').boundingBox();
-    const column = await page.locator('#main-content').boundingBox();
-    const inset = await page.locator('.practice-rail').evaluate((node) => -parseFloat(getComputedStyle(node).marginLeft));
+    const column = await page.locator('#text-display').boundingBox();
     expect(Math.abs(rail.x - before.x)).toBeLessThanOrEqual(2);
     expect(Math.abs(rail.y - before.y)).toBeLessThanOrEqual(2);
-    expect(Math.abs(rail.x + inset - column.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(rail.x - column.x)).toBeLessThanOrEqual(2);
     expect((await page.locator('#minimum-note').boundingBox()).y).toBeGreaterThanOrEqual(rail.y + rail.height);
     await page.mouse.move(1270, 790);
     await shot(page, testInfo, `practice-${scheme}`);

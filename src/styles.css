@@ -1121,7 +1121,7 @@ body[data-word-highlight-slide="true"] #settings-preview-passage > span:is(:nth-
 body[data-tape-preference="true"] #settings-preview-passage { white-space: nowrap; overflow: hidden; }
 .theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(112px, 100%), 1fr)); }
 .theme-options .setting-option span { width: 100%; justify-content: flex-start; gap: var(--space-2); }
-.theme-swatch { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--ground); color: var(--accent); border: 1px solid var(--hairline-strong); }
+.theme-swatch { font-style: normal; display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--ground); color: var(--accent); border: 1px solid var(--hairline-strong); }
 .theme-swatch::before { content: ""; width: var(--space-2); height: var(--space-2); border-radius: inherit; background: currentColor; }
 @media (max-width: 760px) {
   .setting-options.theme-options { flex-basis: 100%; }
