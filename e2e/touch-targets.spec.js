@@ -216,7 +216,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 640 }
       await openApp(page);
       expect(await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches)).toBe(true);
       small.push(...await sweep(page, 'practice'));
-      await page.locator('#mode-quote').click();
+      await chooseMore(page, 'mode-quote');
       small.push(...await sweep(page, 'practice, quote'));
       // Custom text: its editor opens under the mode bar, with a text box, an order select and "Use this text".
       await chooseMore(page, 'mode-custom');

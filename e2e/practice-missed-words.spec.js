@@ -137,6 +137,7 @@ test('after a timed test, the practice run lasts until its passage is typed', as
 test('a missed comma is practised with its comma, and the run says punctuation', async ({ page }) => {
   await openApp(page);
   await chooseWords(page, 50);
+  await page.locator('#test-options-label').click();
   await page.locator('#punctuation-toggle').check();
   await expect(page.locator('#condition-line')).toContainText('punctuation');
   const text = await passageText(page);
@@ -296,6 +297,7 @@ test('words practised from a drill’s retest are drilled and retested under the
 test('a missed capital is practised as written, and the run doesn’t say punctuation', async ({ page }) => {
   await openApp(page);
   await chooseWords(page, 10);
+  await page.locator('#test-options-label').click();
   await page.locator('#punctuation-toggle').check();
   // Generated punctuation sometimes adds contractions, quotes, brackets or dashes; draw again until it adds only
   // capitals and sentence marks, so the practice that follows has no mark of its own.

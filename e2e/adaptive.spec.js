@@ -47,6 +47,7 @@ test('adaptive practice draws on the learner’s target, never counts, and retes
   await expect(page.locator('#result-drill')).toHaveText(`Drill “${target}”`);
   const best = await page.locator('#best').textContent();
 
+  await page.locator('#test-options-label').click();
   await page.locator('#adaptive-switch').click();
   await expect(page.locator('#adaptive-toggle')).toBeChecked();
   await expect(page.locator('body')).toHaveAttribute('data-view', 'practice');
@@ -70,11 +71,13 @@ test('adaptive practice draws on the learner’s target, never counts, and retes
 test('the adaptive switch shows only for time and words', async ({ page }) => {
   await openApp(page);
   await chooseWords(page, 10);
+  await page.locator('#test-options-label').click();
   await expect(page.locator('#adaptive-switch')).toBeVisible();
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await expect(page.locator('#adaptive-switch')).toBeHidden();
   await chooseMore(page, 'mode-code');
   await expect(page.locator('#adaptive-switch')).toBeHidden();
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
+  await page.locator('#test-options-label').click();
   await expect(page.locator('#adaptive-switch')).toBeVisible();
 });

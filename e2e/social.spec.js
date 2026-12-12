@@ -1,4 +1,4 @@
-import { test, expect, openApp, openView, signInWithEmail, typeInto, chooseWords, passageText, setRaceName, inviteByEmail, openRaceLink } from './fixtures.js';
+import { chooseMore, test, expect, openApp, openView, signInWithEmail, typeInto, chooseWords, passageText, setRaceName, inviteByEmail, openRaceLink } from './fixtures.js';
 
 test.setTimeout(90000);
 
@@ -171,7 +171,7 @@ test('after a race both pick Rematch and the next race starts on its own, the pa
   supabase.addUser('lin@stilltype.test');
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await openView(page, 'Challenge');
   await setRaceName(page, 'Ada');
   await inviteByEmail(page, 'lin@stilltype.test');
@@ -272,7 +272,7 @@ test('a guest races again with the same seat and no new link and keeps no tally,
   supabase.addUser('host@stilltype.test');
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await openView(page, 'Challenge');
   await setRaceName(page, 'Ada');
   const link = await createGuestRace(page);
@@ -319,7 +319,7 @@ test('a finished race still being watched leaves a practice run alone', async ({
   supabase.addUser('host@stilltype.test');
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await openView(page, 'Challenge');
   await setRaceName(page, 'Ada');
   const link = await createGuestRace(page);
@@ -360,7 +360,7 @@ test('when the other racer leaves mid-race, this racer is told the race ended an
   supabase.addUser('host@stilltype.test');
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await openView(page, 'Challenge');
   await setRaceName(page, 'Ada');
   const link = await createGuestRace(page);

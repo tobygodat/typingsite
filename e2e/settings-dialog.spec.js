@@ -1,4 +1,4 @@
-import { test, expect, openApp, openSettings, closeSettings, chooseSetting, chooseWords, passageText, typeInto, signInWithEmail, phone } from './fixtures.js';
+import { chooseMore, test, expect, openApp, openSettings, closeSettings, chooseSetting, chooseWords, passageText, typeInto, signInWithEmail, phone } from './fixtures.js';
 
 const dialog = (page) => page.getByRole('dialog', { name: 'Settings', exact: true });
 
@@ -38,7 +38,7 @@ test('categories preserve shortcut edits and Escape cancels recording before clo
     await openSettings(page, category);
     await expect(page.locator(`#settings-${category}`)).toBeVisible();
     await expect(page.locator(`[data-settings-category="${category}"]`)).toHaveAttribute('aria-current', 'true');
-    await expect(page.locator(`[data-settings-category="${category}"]`)).toHaveCSS('color', 'rgb(45, 212, 160)');
+    await expect(page.locator(`[data-settings-category="${category}"]`)).toHaveCSS('color', 'rgb(191, 171, 255)');
     await expect(page.locator('#settings-dialog .settings-category:visible')).toHaveCount(1);
   }
 
@@ -222,7 +222,7 @@ for (const [key, id, remote, current, query] of [
       await openApp(page);
       await signInWithEmail(page, user.email);
 
-      if (key === 'repeatQuotes') await page.locator('#mode-quote').click();
+      if (key === 'repeatQuotes') await chooseMore(page, 'mode-quote');
       else await chooseWords(page);
       const text = await passageText(page);
       const typed = text.slice(0, 3);

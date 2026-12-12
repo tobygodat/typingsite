@@ -6,6 +6,7 @@
 // with no hole in it, and over the brightest image in every style, at full strength and the most blur, the
 // passage and the coral mistakes keep their contrast in every theme, idle and mid-run: outlined in the ground
 // colour where the picture would take them below the floor, and not over a quiet image. The caret is never ringed.
+import { DARK_THEMES, LIGHT_THEMES } from '../src/themes.js';
 import { test, expect, openApp, chooseWords, completePassage, passageText, openSettings, closeSettings, chooseSetting, openView } from './fixtures.js';
 
 const layer = (page) => page.locator('#wallpaper');
@@ -389,9 +390,6 @@ test('desktop: the picture runs on behind the top bar, which outlines its letter
   expect((await bar.boundingBox()).y).toBeCloseTo(top - scrolled, 0);
 });
 
-const DARK_THEMES = new Set(['dark', 'slate', 'terminal', 'midnight', 'nord']);
-const THEMES = ['dark', 'light', 'slate', 'paper', 'shadcn', 'terminal', 'soft', 'midnight', 'swiss', 'e-ink', 'nord'];
-
 const channel = (v) => {
   const s = v / 255;
 
@@ -511,8 +509,8 @@ async function passageContrast(page) {
   return Boolean(outline);
 }
 
-for (const theme of THEMES) {
-  const mode = DARK_THEMES.has(theme) ? 'dark' : 'light';
+for (const theme of [...DARK_THEMES, ...LIGHT_THEMES]) {
+  const mode = DARK_THEMES.includes(theme) ? 'dark' : 'light';
 
   for (const [label, viewport, style] of CASES) {
     test(`${theme} theme, ${label}, ${style}: at full height the passage and mistakes keep their contrast over the brightest image, outlined where they need it, the caret bare`, async ({ page }) => {

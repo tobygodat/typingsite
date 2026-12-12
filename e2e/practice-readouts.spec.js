@@ -123,7 +123,7 @@ for (const [width, navigation] of [[800, 'top'], [1024, 'top'], [1024, 'side'], 
     const seen = [];
 
     for (const mode of ['time', 'words', 'quote', 'code', 'standard', 'book', 'time']) {
-      if (['code', 'standard', 'book'].includes(mode)) await page.locator('#mode-more-label').click();
+      await page.locator('#mode-more-label').click();
       await page.locator(`#mode-${mode}`).click();
       await expect(page.locator(`#mode-${mode}`)).toHaveAttribute('aria-pressed', 'true');
       await page.mouse.move(0, 799);

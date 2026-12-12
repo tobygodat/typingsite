@@ -25,9 +25,9 @@ test('book mode is one more mode: a book, a page number, fixed text', async ({ p
   expect(await passageText(page)).toMatch(/^To Mrs\. Saville, England\. St\. Petersburgh/);
   await expect(page.locator('#book-page')).toHaveText('page 1');
 
-  // Another mode puts "more" back; the palette brings the book back.
-  await page.locator('#mode-time').click();
-  await expect(page.locator('#mode-more-label')).toHaveText('more');
+  // The picker names the new mode; the palette brings the book back.
+  await chooseMore(page, 'mode-time');
+  await expect(page.locator('#mode-more-label')).toHaveText('time');
   await expect(page.locator('#book-options')).toBeHidden();
   await page.keyboard.press('Control+k');
   await page.locator('#palette-input').fill('book');
@@ -62,7 +62,7 @@ test('a finished page counts like any practice run and the next page follows', a
 
   // The page is a practice run: it is listed in Progress under its book, with its practice time.
   await openView(page, 'Progress');
-  await expect(page.locator('#progress-tests')).toContainText('pride and prejudice');
+  await expect(page.locator('.conditions-disclosure > summary')).toContainText('pride and prejudice');
   await openProgressView(page, 'Practice');
   const streak = page.locator('#practice-stats .progress-figure').filter({ has: page.locator('dt', { hasText: /^Current streak$/ }) });
   await expect(streak.locator('.figure-note')).toHaveText(/^today (<1|[1-9]\d*) of 5 min$/);
@@ -137,7 +137,7 @@ test('the rail and passage sit where quote mode puts them, at desktop and phone 
   for (const [width, height] of [[1280, 800], [390, 844], [320, 568]]) {
     await page.setViewportSize({ width, height });
     await openApp(page);
-    await page.locator('#mode-quote').click();
+    await chooseMore(page, 'mode-quote');
     // From 760px down the rail is display: contents, so its mode bar stands for it.
     const rail = await page.locator('.practice-rail .mode-options').boundingBox();
     const quote = await page.locator('#typing-wrap').boundingBox();

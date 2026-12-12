@@ -262,6 +262,7 @@ test('an adaptive run’s loop records the focus that chose its words, not one p
   // A normal run at these settings is the baseline the adaptive run's retest is compared with.
   await completePassage(page);
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
+  await page.locator('#test-options-label').click();
   await page.locator('#adaptive-switch').click();
   await expect(page.locator('#adaptive-toggle')).toBeChecked();
   await expect(page.locator('body')).toHaveAttribute('data-view', 'practice');
@@ -295,6 +296,7 @@ test('an adaptive passage nobody has started is drawn again for a focus chosen o
   await closeSettings(page);
   // A normal run at these settings is the baseline an adaptive run's retest is compared with.
   await completePassage(page);
+  await page.locator('#test-options-label').click();
   await page.locator('#adaptive-switch').click();
   await expect(page.locator('body')).toHaveAttribute('data-view', 'practice');
   const forSpeed = await passageText(page);
@@ -419,6 +421,7 @@ test('a drill waiting when another device clears history still runs the length i
 
 test('the plain passage that follows an adaptive run is kept when the focus changes', async ({ page, supabase }) => {
   await signInWithHistory(page, supabase, 'plain-next@stilltype.test');
+  await page.locator('#test-options-label').click();
   await page.locator('#adaptive-switch').click();
   await expect(page.locator('#adaptive-toggle')).toBeChecked();
   await expect(page.locator('#condition-line')).toContainText('adaptive');

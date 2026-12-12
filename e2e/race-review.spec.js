@@ -1,4 +1,4 @@
-import { test, expect, openApp, openView, signInWithEmail, typeInto, setRaceName, inviteByEmail } from './fixtures.js';
+import { chooseMore, test, expect, openApp, openView, signInWithEmail, typeInto, setRaceName, inviteByEmail } from './fixtures.js';
 
 test.setTimeout(90000);
 
@@ -48,7 +48,7 @@ async function advance(page, ms) {
 // Ada hosts a race (a quote race, which ends with its passage rather than on the clock, unless `setup` picks another
 // practice setup first) and invites Lin's account, raced under `name`; both ready, and the race is on. With `clock`,
 // both pages run on Playwright's clock (onTestClock).
-async function pairInRace(page, browser, supabase, setup = () => page.locator('#mode-quote').click(), { clock = false, name = 'Lin' } = {}) {
+async function pairInRace(page, browser, supabase, setup = () => chooseMore(page, 'mode-quote'), { clock = false, name = 'Lin' } = {}) {
   supabase.addUser('ada@stilltype.test');
   supabase.addUser('lin@stilltype.test');
 
@@ -297,7 +297,7 @@ test('a rematch while the last race’s traces are awaited ends those reads', as
 // A timed race between Ada and Lin, each with the passage's first 20 keys on the service.
 async function twentyKeysEach(page, browser, supabase, options) {
   const race = await pairInRace(page, browser, supabase, async () => {
-    await page.locator('#mode-time').click();
+    await chooseMore(page, 'mode-time');
     await page.locator('#duration-options [data-length="15"]').click();
   }, options);
 

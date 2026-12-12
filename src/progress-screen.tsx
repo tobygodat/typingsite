@@ -1,3 +1,4 @@
+import { Icon } from './icon.js';
 import { PROGRESS_DETAILS } from './progress-navigation.js';
 import { useSyncExternalStore } from 'react';
 import { ProgressFilters, ProgressPeriodControl } from './progress-filters.js';
@@ -32,7 +33,7 @@ export function ProgressScreen({ learning, visible = false }: { learning: Learni
           <div hidden={!overview.hasProgress}><ProgressCells progress={progress} /></div>
 
           <div id="progress-empty" className="panel progress-empty" hidden={overview.hasProgress}>
-            <h2 id="progress-empty-title" className="empty-title focus-landing" tabIndex={-1}>Nothing to compare yet</h2>
+            <h2 id="progress-empty-title" className="empty-title focus-landing" tabIndex={-1}><Icon name="progress" size={32} />Nothing to compare yet</h2>
             <div className="empty-actions">
               <button className="btn btn-primary" type="button" data-action="go-practice" onClick={() => learning.commands.practice()}>Take a test</button>
             </div>

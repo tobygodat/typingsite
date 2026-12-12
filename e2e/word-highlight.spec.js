@@ -163,7 +163,7 @@ test('the daily, the standard test, a lesson and the one-keyboard challenge foll
   await expect(page.locator('#mode-standard')).toHaveAttribute('aria-pressed', 'true');
   expect(await tinted(page)).toEqual([1]);
 
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await chooseMore(page, 'open-lessons');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'learn');
   await page.locator('#lesson-primary').click();

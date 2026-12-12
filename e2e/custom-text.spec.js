@@ -42,9 +42,9 @@ test('custom text runs under its own condition and never becomes a best', async 
 
   // Back on a normal test, nothing was recorded as a personal best.
   await page.locator('.nav-item[data-nav="practice"]').click();
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(page.locator('#best')).toHaveText('No best yet');
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await expect(page.locator('#best')).toHaveText(best);
 });
 
@@ -78,6 +78,7 @@ test('leaving custom for practice restores the test controls', async ({ page }) 
   await expect(page.locator('#mode-custom')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#mode-words')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#duration-options')).toBeVisible();
+  await page.locator('#test-options-label').click();
   await expect(page.locator('label[for="punctuation-toggle"]')).toBeVisible();
 
   // Esc on a custom passage keeps it custom; a mode button leaves it.
@@ -86,7 +87,7 @@ test('leaving custom for practice restores the test controls', async ({ page }) 
   await page.locator('#typing-input').press('Escape');
   await expect(page.locator('#mode-custom')).toHaveAttribute('aria-pressed', 'true');
   expect(await passageText(page)).toBe(TEXT);
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(page.locator('#mode-custom')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#duration-options')).toBeVisible();
 });

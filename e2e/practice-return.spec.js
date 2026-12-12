@@ -19,11 +19,12 @@ async function awayAndBack(page) {
 
 const KEPT = {
   'a words test': async (page) => chooseWords(page, 25),
-  'a quote test': async (page) => page.locator('#mode-quote').click(),
+  'a quote test': async (page) => chooseMore(page, 'mode-quote'),
   'the standard test': async (page) => chooseMore(page, 'mode-standard'),
   'adaptive practice': async (page) => {
     await chooseWords(page, 10);
     await completePassage(page);
+    await page.locator('#test-options-label').click();
     await page.locator('#adaptive-switch').click();
     await expect(page.locator('#adaptive-toggle')).toBeChecked();
     await expect(page.locator('body')).toHaveAttribute('data-view', 'practice');

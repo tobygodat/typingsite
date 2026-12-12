@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { BASE_TOKENS, MAX_CUSTOM_THEMES, THEME_TOKENS, UNTYPED_SHARE, contrast, contrastIssues, mix, normalizeCustomThemes, readCustomThemes, themeMode } from '../src/custom-themes.js';
 import { normalizeProfile, preferencesInUse } from '../src/profile.js';
+import { DARK_THEMES, LIGHT_THEMES } from '../src/themes.js';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
@@ -156,6 +157,16 @@ function prePaint({ preferences, light = false } = {}) {
 
   return { theme: root.dataset.theme, custom: Object.hasOwn(root.dataset, 'custom'), style: Object.fromEntries(style) };
 }
+
+test('the first frame uses every built-in palette in fixed and system mode', () => {
+  for (const theme of [...DARK_THEMES, ...LIGHT_THEMES]) {
+    const light = LIGHT_THEMES.includes(theme);
+    const key = light ? 'lightTheme' : 'darkTheme';
+    const expected = { theme, custom: false, style: {} };
+    assert.deepEqual(prePaint({ preferences: { theme }, light: !light }), expected);
+    assert.deepEqual(prePaint({ preferences: { theme: 'system', [key]: theme }, light }), expected);
+  }
+});
 
 test('the pre-paint script wears a saved custom theme before the first frame', () => {
   const light = { ...DARK, ground: '#f4f1eb', text: '#1b1a19' };

@@ -129,7 +129,12 @@ function Detail({ view, step, learning }: { view: TrainView | null; step: Step; 
 
   if (step.kind === 'just') {
     return <div className="train-step is-just">
-      <header className="train-step-head"><div><span className="cell-label">retest{step.unit.length <= 2 ? ` · ${kindOf(step.unit)}` : ''}</span><p id="comparison-unit" className={`train-step-unit${step.unit.length > 2 ? ' is-label' : ''}`}>{step.unit}</p></div></header>
+      <header className="train-step-head">
+        <h2 className="train-step-title">
+          <span id="comparison-unit" className={`train-step-unit${step.unit.length > 2 ? ' is-label' : ''}`}>{step.unit}</span>
+          <span>retest{step.unit.length <= 2 ? ` · ${kindOf(step.unit)}` : ''}</span>
+        </h2>
+      </header>
       <Comparison learning={learning} />
       <div className="train-actions"><OpenActions view={view} learning={learning} />{starts}</div>
       <OpenEvidence view={view} />
@@ -138,7 +143,7 @@ function Detail({ view, step, learning }: { view: TrainView | null; step: Step; 
 
   const behind = step.kind === 'behind' ? step : null;
   const todo = step.kind === 'ahead' ? step.figures : step.kind === 'current' ? view?.figures.current ?? null : null;
-  const eyebrow = !unit ? 'next' : step.kind === 'current' ? `next · ${kindOf(unit)}` : behind ? `${behind.state} · ${kindOf(unit)}` : kindOf(unit);
+  const metadata = unit && (behind ? `${behind.state} · ${kindOf(unit)}` : kindOf(unit));
 
   // Ids of the lines the cells already state, which describe the cells rather than show under them.
   const told = todo && (step.kind === 'current' ? view?.evidence : detail?.evidence) ? [step.kind === 'current' ? 'train-evidence' : 'train-step-evidence']
@@ -152,8 +157,10 @@ function Detail({ view, step, learning }: { view: TrainView | null; step: Step; 
   return <div className={`train-step is-${step.kind}${unit ? '' : ' is-general'}`}>
     <header className="train-step-head">
       <div>
-        <span className="cell-label">{eyebrow}</span>
-        <h2 className={`train-step-unit${unit ? '' : ' is-label'}`}>{unit ?? current?.title ?? 'General drill'}</h2>
+        <h2 className="train-step-title">
+          <span className={`train-step-unit${unit ? '' : ' is-label'}`}>{unit ?? current?.title ?? 'General drill'}</span>
+          {metadata && <span className="cell-label">{metadata}</span>}
+        </h2>
         {detail?.preview.length ? <p className="train-preview" aria-label="Drill text">{detail.preview.map((word, index) => <Fragment key={index}>{index ? ' ' : ''}<Marked word={word} unit={unit} /></Fragment>)}</p> : null}
       </div>
       <div className="train-actions">{go}{starts}</div>
@@ -265,8 +272,10 @@ class TrainSteps extends Component<StepsProps, StepsState, StepsSnapshot | null>
     // The cost column only heads rows that carry a cost.
     const costed = Boolean(figures?.current) || steps.some((step) => step.kind === 'ahead');
 
-    return <div ref={this.root} className="train-layout">
-      <section className="panel train-queue" aria-labelledby="train-queue-title">
+    const single = steps.length === 1 && !current?.unit;
+
+    return <div ref={this.root} className="train-layout" data-single={single || undefined}>
+      <section hidden={single} className="panel train-queue" aria-labelledby="train-queue-title">
         <header className="panel-head"><h2 id="train-queue-title" className="panel-title">queue</h2>{costed && <span className="panel-title" aria-hidden="true">cost</span>}</header>
         <ol id="train-path" className="queue" aria-labelledby="train-queue-title">
           <li id="train-current" className={`queue-step is-current${current?.unit ? '' : ' is-general'}`} aria-current="step" data-key="current" data-unit={current?.unit ?? undefined}>

@@ -1,3 +1,4 @@
+import { Icon } from './icon.js';
 import { Fragment, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CopyPart, PracticeSession, ResultView, ResultWord } from './practice-session.js';
 import { formatSpeed, unitText } from './units.js';
@@ -9,7 +10,8 @@ export function Copy({ parts }: { parts: readonly CopyPart[] }) {
     : <data key={index} value={part.wpm} data-wpm={part.wpm} data-bare={part.bare ? '' : undefined} data-signed={part.signed ? '' : undefined} data-whole={part.whole ? '' : undefined}>{formatSpeed(part.wpm, part)}</data>);
 }
 
-export function ChallengeLink({ create, rematch = false }: { create(): Promise<string | null>; rematch?: boolean }) {
+export function ChallengeLink({ create, variant = 'result' }: { create(): Promise<string | null>; variant?: 'rematch' | 'result' | 'guest' }) {
+  const label = { rematch: 'Copy rematch link', guest: 'Copy race link', result: 'Challenge a friend' }[variant];
   const [status, setStatus] = useState('');
   const [manual, setManual] = useState('');
   const button = useRef<HTMLButtonElement>(null);
@@ -19,9 +21,10 @@ export function ChallengeLink({ create, rematch = false }: { create(): Promise<s
 
   async function copy() {
     setStatus('Preparing link…');
+    const active = () => button.current?.getClientRects().length;
     const link = await create().catch(() => null);
 
-    if (!button.current?.isConnected || document.body.dataset.view !== 'results') return;
+    if (!active()) return;
 
     if (!link) {
       setStatus('Can’t create a link for this run.');
@@ -34,6 +37,7 @@ export function ChallengeLink({ create, rematch = false }: { create(): Promise<s
       setStatus('Link copied');
       setManual('');
     } catch {
+      if (!active()) return;
       setManual(link);
       setStatus('Copy the selected link');
       field.current?.select();
@@ -41,10 +45,10 @@ export function ChallengeLink({ create, rematch = false }: { create(): Promise<s
   }
 
   return <>
-    <button className="btn btn-secondary challenge-link" type="button" ref={button} onClick={() => void copy()}
+    <button className={`btn ${variant === 'guest' ? 'btn-primary' : 'btn-secondary'} challenge-link`} type="button" ref={button} onClick={() => void copy()}
       title="Copy a link with the passage and your typing rhythm. Friends can race without an account.">
-      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m8 12 4-4M6 8l-2 2a4.24 4.24 0 0 0 6 6l2-2m-4-8 2-2a4.24 4.24 0 0 1 6 6l-2 2" /></svg>
-      <span aria-live="polite">{status || (rematch ? 'Copy rematch link' : 'Challenge a friend')}</span>
+      <Icon name="link" size={17} />
+      <span aria-live="polite">{status || label}</span>
     </button>
     {manual && <input className="challenge-url" ref={field} readOnly value={manual} aria-label="Challenge link" onFocus={(event) => event.currentTarget.select()} />}
   </>;
@@ -86,18 +90,20 @@ export function ResultsCard({ practice }: { practice: PracticeSession }) {
   const versus = result?.versus;
   const missed = result?.words.filter((word) => word.wrong).length ?? 0;
 
-  return <>
-    <header className="section-heading result-heading">
-      <h2 id="results-heading" className={result?.counted === false ? '' : 'sr-only'} tabIndex={-1} onKeyDown={(event) => commands.headingKeyDown(event.nativeEvent)}><span id="result-delta">{result ? <Copy parts={result.headline} /> : 'No run yet.'}</span></h2>
-      <p id="result-comparison-note" className="result-note">{result && <Copy parts={result.note} />}</p>
-    </header>
+  return (
     <article id="run-card" className="run-card" aria-label="Run summary" hidden={!result}>
+      <header className="result-heading">
+        <h2 id="results-heading" tabIndex={-1} onKeyDown={(event) => commands.headingKeyDown(event.nativeEvent)}>
+          {result?.personalBest && <span className="result-best"><Icon name="trophy" />Personal best</span>}
+          <span id="result-delta">{result ? <Copy parts={result.headline} /> : 'No run yet.'}</span>
+        </h2>
+        <p id="result-comparison-note" className="result-note">{result && <Copy parts={result.note} />}</p>
+      </header>
       <dl className="cells run-card-facts">
         <div className="cell run-card-score">
           <dt className="cell-label run-card-unit" data-speed-unit="">{unitText('{unit}')}</dt>
           <dd>
             <p className="cell-value"><strong id="result-wpm" className="num cell-figure" data-bare="" data-wpm={result?.wpm ?? undefined}>{result?.wpm === null || !result ? '—' : formatSpeed(result.wpm, { bare: true })}</strong></p>
-            {result?.personalBest && <span className="cell-note result-best">Personal best</span>}
             {versus && <span id="result-versus" className="cell-note"><span className={versus.change < 0 ? 'is-down' : 'is-up'}><Copy parts={[{ kind: 'speed', wpm: versus.change, bare: true, signed: true }]} /></span> vs avg <Copy parts={[{ kind: 'speed', wpm: versus.average, bare: true, whole: true }]} /></span>}
           </dd>
         </div>
@@ -105,6 +111,15 @@ export function ResultsCard({ practice }: { practice: PracticeSession }) {
         <div className="cell"><dt className="cell-label">time</dt><dd><p id="result-time" className="cell-value num">{result ? <><b className="cell-figure">{result.seconds}</b><i className="cell-unit"> s</i></> : '—'}</p>{result && <span className="cell-note">{plural(result.words.length, 'word')}</span>}</dd></div>
         <div className="cell" title="100 minus the variation of your per-second raw speed; needs 3 seconds"><dt className="cell-label">consistency</dt><dd><p className="cell-value"><strong id="result-consistency" className="num cell-figure">{result?.consistency ?? '—'}</strong><i className="cell-unit" hidden={result?.consistency === null}>%</i></p>{result?.range && <span id="result-range" className="cell-note"><Copy parts={[{ kind: 'speed', wpm: result.range.low, bare: true }, '–', { kind: 'speed', wpm: result.range.high }]} /></span>}</dd></div>
       </dl>
+      <div className="result-actions result-buttons">
+        <button id="run-again" className="btn btn-primary" type="button" data-action="run-again" onClick={commands.runAgain} onKeyDown={(event) => commands.resultKeyDown(event.nativeEvent)} onKeyUp={(event) => commands.resultKeyUp(event.nativeEvent)}><Icon name="restart" size={17} />{result?.againLabel ?? 'Run again'}</button>
+        {result && result.bestWpm !== null && <button id="race-best" type="button" className="btn btn-secondary" onClick={commands.raceBest}>
+          <Icon name="flag" size={17} />Race your best <span className="num"><Copy parts={[{ kind: 'speed', wpm: result.bestWpm }]} /></span>
+        </button>}
+        {result?.canShare && <ChallengeLink key={result.id} create={commands.challengeLink} />}
+        <button id="result-drill" className="btn btn-ghost" type="button" hidden={!result?.drillLabel} onClick={commands.drill}>{result?.drillLabel ?? 'Drill'}</button>
+        <button id="watch-replay" className="btn btn-ghost" type="button" data-action="watch-replay" hidden={!result?.replay} onClick={commands.watchReplay}>Watch replay</button>
+      </div>
       <section className="panel run-card-trace" aria-labelledby="speed-title" hidden={result?.graph === false}>
         <header className="panel-head"><h3 id="speed-title" className="panel-title">speed</h3><span className="trace-legend" aria-hidden="true"><i className="legend-average"></i>{result?.wpm === null || !result ? 'average' : <Copy parts={[{ kind: 'speed', wpm: result.wpm }]} />}<i className="legend-miss"></i>mistake</span></header>
         <figure className="run-card-graph">
@@ -115,20 +130,7 @@ export function ResultsCard({ practice }: { practice: PracticeSession }) {
         <header className="panel-head"><h3 id="typed-title" className="panel-title">typed</h3><div className="run-card-tools"><button id="practice-words" className="run-card-practice" type="button" data-action="practice-words" hidden={!result?.practiceWords.length} onClick={commands.practiceWords}>{result?.practiceWords.length === 1 ? 'Practice this word' : result ? `Practice these ${result.practiceWords.length} words` : 'Practice missed words'}</button><button id="inspect-words" className="run-card-practice run-card-toggle" type="button" aria-expanded={inspecting} aria-controls="result-words-drawer" onClick={() => inspect(!inspecting)}>Inspect words<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></div></header>
         <div id="result-words-drawer" className="word-drawer" data-open={inspecting} inert={!inspecting}><div className="word-drawer-inner"><ResultWords result={result} /></div></div>
       </section>
-      <div className="result-actions">
-        <div className="result-buttons">
-          <button id="run-again" className="btn btn-primary" type="button" data-action="run-again" onClick={commands.runAgain} onKeyDown={(event) => commands.resultKeyDown(event.nativeEvent)} onKeyUp={(event) => commands.resultKeyUp(event.nativeEvent)}>{result?.againLabel ?? 'Run again'}</button>
-          {result && result.bestWpm !== null && <button id="race-best" type="button" className="btn btn-secondary" onClick={commands.raceBest}>
-            Race your best <span className="num"><Copy parts={[{ kind: 'speed', wpm: result.bestWpm }]} /></span>
-          </button>}
-          {result?.canShare && <ChallengeLink key={result.id} create={commands.challengeLink} />}
-          <button id="result-drill" className="btn btn-secondary" type="button" hidden={!result?.drillLabel} onClick={commands.drill}>{result?.drillLabel ?? 'Drill'}</button>
-          <button id="watch-replay" className="btn btn-ghost" type="button" data-action="watch-replay" hidden={!result?.replay} onClick={commands.watchReplay}>Watch replay</button>
-        </div>
-        <div className="result-context">
-          <p className="condition-copy" id="result-conditions">{result ? <Copy parts={result.conditions} /> : 'english · common words'}</p>
-        </div>
-      </div>
+      <p className="condition-copy" id="result-conditions">{result ? <Copy parts={result.conditions} /> : 'english · common words'}</p>
     </article>
-  </>;
+  );
 }

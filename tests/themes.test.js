@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DARK_THEMES, LIGHT_THEMES, normalizeProfile, preferencesInUse } from '../src/profile.js';
+import { DARK_THEMES, LIGHT_THEMES } from '../src/themes.js';
+import { normalizeProfile, preferencesInUse } from '../src/profile.js';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 

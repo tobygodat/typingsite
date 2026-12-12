@@ -1,5 +1,5 @@
 // Afterimage chrome: theme, settings, command palette, ghost pacer, the still-run fade and reduced motion.
-import { test, expect, openApp, openView, passageText, typeInto, chooseWords, completePassage, openSettings, storageKeys, chooseSetting, closeSettings, phone } from './fixtures.js';
+import { chooseMore, test, expect, openApp, openView, passageText, typeInto, chooseWords, completePassage, openSettings, storageKeys, chooseSetting, closeSettings, phone } from './fixtures.js';
 
 const html = (page) => page.locator('html');
 
@@ -22,8 +22,8 @@ test.describe('theme', () => {
 
     await page.emulateMedia({ colorScheme: 'dark' });
     await expect(html(page)).toHaveAttribute('data-theme', 'dark');
-    await expect(themeColor(page)).toHaveAttribute('content', '#0b0b0d');
-    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 11, 13)');
+    await expect(themeColor(page)).toHaveAttribute('content', '#17181e');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(23, 24, 30)');
 
     await openSettings(page);
     await chooseSetting(page, 'theme-select', 'light');
@@ -93,7 +93,7 @@ test('settings apply their display preferences', async ({ page }) => {
   await openApp(page);
   await openSettings(page);
 
-  for (const [size, px] of [['22', '26px'], ['36', '40px'], ['28', '32px']]) {
+  for (const [size, px] of [['22', '26px'], ['36', '40px'], ['28', '34px']]) {
     await chooseSetting(page, 'font-size', size);
     await expect(page.locator('#text-display')).toHaveCSS('font-size', px);
   }
@@ -347,7 +347,8 @@ test('a press held just inside a control’s edge clicks the control it began on
   await openApp(page);
 
   for (const edge of ['left', 'right', 'top', 'bottom']) {
-    await page.locator('#mode-time').click();
+    await chooseMore(page, 'mode-time');
+    await page.locator('#mode-more-label').click();
     await expect(page.locator('#mode-time')).toHaveCSS('transform', 'none');
     await expect(page.locator('#mode-words')).toHaveCSS('transform', 'none');
 
@@ -442,7 +443,7 @@ test('dock names are the visible words at 1280px', async ({ page }) => {
 
   for (const [index, name] of ['practice', 'train', 'progress', 'challenge'].entries()) {
     await expect(items.nth(index)).toHaveAccessibleName(name);
-    await expect(items.nth(index)).toHaveText(name, { useInnerText: true });
+    await expect(items.nth(index)).toHaveText(name[0].toUpperCase() + name.slice(1), { useInnerText: true });
   }
 });
 

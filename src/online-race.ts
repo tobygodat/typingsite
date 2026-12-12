@@ -45,7 +45,7 @@ export interface OnlineRaceOptions extends Controllers {
   setRunning(running: boolean): void;
   announce(text: string): void;
   onPassageSeen?(id: string): void;
-  inbox: Pick<InboxController, 'refresh' | 'notify' | 'settle' | 'wait' | 'subscribe'>;
+  inbox: Pick<InboxController, 'refresh' | 'notify' | 'settle' | 'wait' | 'subscribe' | 'hideDuplicateToast'>;
   board?: Pick<FriendsBoardController, 'show' | 'hide'>;
   onModeChange?(): void;
   wireTyping(input: HTMLTextAreaElement, surface: OnlineTypingSurface): OnlineTypingLease;
@@ -320,6 +320,14 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
 
     if (getSession() && !rows.length && friendsLoaded) rows.push({ key: 'link', kind: 'link', state: 'link', name: 'A friend', line: null, tally: null });
     options?.people.update(rows);
+
+    // The same invitation is already actionable in Friends. Keep its unread inbox entry.
+    if (document.body.dataset.view === 'compete' && view === 'people' && !room && !joinLink) {
+      options?.inbox.hideDuplicateToast((toast) => rows.some((row) =>
+        (row.state === 'invited' && toast.kind === 'invite' && row.inviteId === toast.entry.roomId)
+        || (row.state === 'ghost' && toast.kind === 'challenge' && row.challengeId === toast.entry.challengeId)));
+    }
+
     paint({ peopleStatus: getSession() ? (friendsFailure || invitesFailure)?.message || '' : '' });
   }
 
@@ -1308,7 +1316,6 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
       };
     },
     show,
-    signIn() { options?.signIn(); },
     setName(name: string) { publish({ name }); },
     setGuestName(guestName: string) { publish({ guestName }); },
     setEmail(email: string) { publish({ email }); },

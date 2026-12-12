@@ -139,7 +139,7 @@ test('composing reports free-typing speed and backspace rate, never a best', asy
   // The practice tab returns to composing; choosing a test shape returns to the passage.
   await openView(page, 'Practice');
   await expect(page.locator('#compose-result')).toBeVisible();
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await page.clock.runFor(50);
   await expect(page.locator('body')).toHaveAttribute('data-compose', 'false');
   await expect(page.locator('#typing-form')).toBeVisible();
@@ -273,7 +273,7 @@ test('cut, line deletes and keys over a selection change nothing and count nothi
   expect(await selection()).toEqual([4, 34]);
 
   // At the caret, a line delete is refused, and a word delete is one deleting key.
-  await page.keyboard.press('End');
+  await page.keyboard.press(LINE_END);
   expect(await selection()).toEqual([text.length, text.length]);
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Backspace' : 'Control+Shift+Backspace');
   await expect(input).toHaveValue(text);
@@ -388,7 +388,7 @@ test('keyless input, focus loss and an emptied field are never saved, and settin
   await expect(page.locator('#compose-input')).toHaveValue('');
   await expect(page.locator('#compose-help')).toHaveText('One key at a time.');
   await typePaced(page, [...'abc'], 200);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('#compose-input')).toHaveValue('abc');
   await expect(page.locator('#compose-help')).toHaveText('Only typed keys count, so cut, drop and undo are off.');
   await page.keyboard.press('Escape');
@@ -437,7 +437,7 @@ test('keyless input, focus loss and an emptied field are never saved, and settin
 
   // Leaving composing starts a fresh copy test from the new word list.
   await openView(page, 'Practice');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await page.clock.runFor(50);
   await expect(page.locator('#typing-form')).toBeVisible();
   await expect(page.locator('#typing-input')).toHaveValue('');
@@ -753,7 +753,7 @@ test.describe('without caret-animation', () => {
     // assistive tech and never in the way of a click.
     await expect(input).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
     await expect(caret).toHaveCount(1);
-    await expect(caret).toHaveCSS('background-color', 'rgb(45, 212, 160)');
+    await expect(caret).toHaveCSS('background-color', 'rgb(191, 171, 255)');
     await expect(caret).toHaveCSS('pointer-events', 'none');
     await expect(page.locator('.compose-caret-layer')).toHaveAttribute('aria-hidden', 'true');
     await expect(page.locator('.compose-caret-layer')).toHaveCSS('pointer-events', 'none');
@@ -803,7 +803,7 @@ test.describe('without caret-animation', () => {
 
     // Past three lines the field scrolls inside; the caret keeps to its letter, and scrolling the
     // field by hand carries it along.
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(FIELD_END);
     const rest = '\nthen toast\nthe bus\ncame late';
     await typePaced(page, [...rest], 210);
     const text = first + rest;
@@ -1010,7 +1010,7 @@ test.describe('without caret-animation', () => {
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 246, 244)');
-    await expect(page.locator('.compose-caret')).toHaveCSS('background-color', 'rgb(15, 118, 110)');
+    await expect(page.locator('.compose-caret')).toHaveCSS('background-color', 'rgb(101, 64, 173)');
     await typePaced(page, [...', so I read by the window'], 210);
     await expectCaretAt(page, text.length + 24, 'right');
     await expect(page.locator('#compose-input')).toBeFocused();
@@ -1024,7 +1024,7 @@ test('where the caret can be held solid, the field keeps its own and draws none'
   await startPausedClock(page);
   await openCompose(page);
   const input = page.locator('#compose-input');
-  await expect(input).toHaveCSS('caret-color', 'rgb(45, 212, 160)');
+  await expect(input).toHaveCSS('caret-color', 'rgb(191, 171, 255)');
 
   if (await caretAnimationParses(page)) await expect(input).toHaveCSS('caret-animation', 'manual');
   await typePaced(page, [...'Toast and the radio'], 210);

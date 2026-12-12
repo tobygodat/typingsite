@@ -20,21 +20,19 @@ function boxIn(container: HTMLElement, node: HTMLElement) {
 }
 
 // The ink layer is a native host: one copy of each choice's label, set where the label sits and in its type, so
-// the clipped window shows the chosen label in ink exactly over the one it hides. A disclosure's label is its
-// summary; the menu under it never shows in the row.
+// the clipped window shows the chosen label in ink exactly over the one it hides.
 function paintInk(container: HTMLElement, ink: HTMLElement, target: HTMLElement | null) {
-  const items = [...container.querySelectorAll<HTMLElement>(':scope > :is(button, details)')];
+  const items = [...container.querySelectorAll<HTMLElement>(':scope > button')];
 
   while (ink.children.length > items.length) ink.lastElementChild?.remove();
 
   while (ink.children.length < items.length) ink.append(document.createElement('span'));
 
-  items.forEach((item, index) => {
+  items.forEach((label, index) => {
     const copy = ink.children[index];
-    const label = item.matches('details') ? item.querySelector<HTMLElement>(':scope > summary') : item;
 
-    if (!(copy instanceof HTMLElement) || !label) return;
-    copy.className = item.matches('details') ? 'glide-ink-label is-disclosure' : 'glide-ink-label';
+    if (!(copy instanceof HTMLElement)) return;
+    copy.className = 'glide-ink-label';
     copy.hidden = !label.offsetWidth;
 
     if (copy.hidden) return;
@@ -107,7 +105,7 @@ export function createControlGlides(lifetime: ReturnType<typeof createApplicatio
       document.fonts?.addEventListener('loadingdone', remeasureAll, { signal: lifetime.signal });
     }
 
-    for (const node of [container, ...container.querySelectorAll<HTMLElement>(':scope > :is(button, details)')]) {
+    for (const node of [container, ...container.querySelectorAll<HTMLElement>(':scope > button')]) {
       if (owners.has(node)) continue;
       owners.set(node, container);
       resizes.observe(node);
@@ -122,8 +120,7 @@ export function createControlGlides(lifetime: ReturnType<typeof createApplicatio
 
     if (!mark) throw new Error('A React control group has no glide host');
 
-    const chosen = container.querySelector<HTMLElement>(container.dataset.glide === 'current' ? ':scope > [aria-current="page"]' : ':scope > [aria-pressed="true"]')
-      ?? container.querySelector<HTMLElement>(':scope > [data-active]');
+    const chosen = container.querySelector<HTMLElement>(container.dataset.glide === 'current' ? ':scope > [aria-current="page"]' : ':scope > [aria-pressed="true"]');
 
     const target = chosen?.offsetWidth ? chosen : null;
 

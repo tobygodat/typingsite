@@ -223,7 +223,7 @@ test('correction choices survive account save, reload and a fixed standard run',
   await expect(page.locator('#correction-select input').first()).toBeDisabled();
   await expect(page.locator('#correction-select input:checked')).toHaveValue('mandatory');
   await closeSettings(page);
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(page.locator('#condition-line')).toContainText('no backspace');
 });
 

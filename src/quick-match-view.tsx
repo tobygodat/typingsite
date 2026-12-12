@@ -1,3 +1,4 @@
+import { Icon } from './icon.js';
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { GAUGE_SEGMENTS, QUEUE_IDLE, queueStep, queued, quickConditions, ratingChangeLine, ratingGauge, ratingLine } from './quick-match.js';
@@ -220,12 +221,12 @@ export function QuickMatch({ controller }: { controller: QuickMatchController })
   const view = useSyncExternalStore(controller.view.subscribe, controller.view.getSnapshot, controller.view.getSnapshot);
 
   return <section id="quick-match" className="panel quick-match" aria-labelledby="quick-match-heading">
-    <header className="panel-head"><h2 id="quick-match-heading" className="panel-title" tabIndex={-1}>quick match</h2></header>
+    <header className="panel-head"><h2 id="quick-match-heading" className="panel-title" tabIndex={-1}><Icon name="flag" />Quick match</h2></header>
     <p className="sr-only" data-quick-part="rating" hidden={!view.rating}>{view.rating}</p>
     {view.gauge && <Gauge gauge={view.gauge} />}
-    <p className="quick-match-rating" data-guest="" hidden={view.signedIn}>Sign in to be matched.</p>
+    {!view.signedIn && <p className="quick-match-rating">Online races and saved friends</p>}
     <p className="quick-match-setup" data-quick-part="setup">{STANDARD_SETUP}</p>
-    <button className={`btn ${view.searching ? 'btn-secondary' : 'btn-primary'} quick-match-go`} type="button" data-quick="toggle" data-quick-part="toggle" onClick={() => controller.press('toggle')}>{view.label}</button>
+    <button className={`btn ${view.searching || !view.signedIn ? 'btn-secondary' : 'btn-primary'} quick-match-go`} type="button" data-quick="toggle" data-quick-part="toggle" onClick={() => controller.press('toggle')}>{view.signedIn ? view.label : 'Sign in'}</button>
     <p className="online-copy quick-match-status" role="status" data-quick-part="status">{view.status}</p>
     <div className="online-actions quick-match-lonely" data-quick-part="lonely" hidden={!view.lonely}><button className="btn btn-ghost btn-sm" type="button" data-quick="keep" onClick={() => controller.press('keep')}>Keep waiting</button><button className="btn btn-ghost btn-sm" type="button" data-quick="best" data-quick-part="best" hidden={!view.best} onClick={() => controller.press('best')}>Race your best run</button></div>
   </section>;

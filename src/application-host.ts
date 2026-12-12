@@ -85,7 +85,8 @@ import {
   LESSONS, keysLabel, lessonKeys, lessonPassage, lessonUnlocked, lessonsComplete,
   nextLessonIndex,
 } from './lessons.js';
-import { DARK_THEMES, DRILL_LENGTHS, LIGHT_THEMES, MIN_ACCURACY_OPTIONS, MIN_WPM_OPTIONS, emptyProfile, normalizeProfile, preferencesInUse, profileDefaults, uid, validPreferences } from './profile.js';
+import { DARK_THEMES, LIGHT_THEMES, themeName } from './themes.js';
+import { DRILL_LENGTHS, MIN_ACCURACY_OPTIONS, MIN_WPM_OPTIONS, emptyProfile, normalizeProfile, preferencesInUse, profileDefaults, uid, validPreferences } from './profile.js';
 
 export async function attachApplication({ practice, learning, palette, settings: settingsView, compose, quoteFilters, challenge, themeEditor, wallpaper, accounts, sync, deletion, inbox, friendsBoard, suggestion, importing, release, historyClear, recording, practiceRun: runSession, onlineRace, editors, lengthEditor, training, navigation, ghostOffer, ghostResult, displayedUnits }: Application) {
   startPageWork();
@@ -1026,17 +1027,19 @@ export async function attachApplication({ practice, learning, palette, settings:
   function focusResult(control: HTMLElement) {
     const root = getComputedStyle(document.documentElement);
     const room = innerHeight - (parseFloat(root.scrollPaddingTop) || 0) - (parseFloat(root.scrollPaddingBottom) || 0);
-    const scoreTop = $('result-wpm').getBoundingClientRect().top;
-    const fits = (node: HTMLElement, from = scoreTop) => node.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(node).scrollMarginBottom) || 0) - from <= room;
     const card = $('run-card');
+    const start = card.getBoundingClientRect().top;
+    const fits = (node: HTMLElement) => node.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(node).scrollMarginBottom) || 0) - start <= room;
     const target = fits(control) ? control : $('results-heading');
     const row = control.closest<HTMLElement>('.result-actions');
 
     if (!row) throw new TypeError('A result action requires its row');
-    const widest = fits(card, card.getBoundingClientRect().top) ? card : fits(row) ? row : control;
+    const widest = fits(card) ? card : fits(row) ? row : control;
 
     target.focus({ preventScroll: true });
-    (target === control ? widest : target).scrollIntoView({ block: 'nearest' });
+
+    if (target === control) widest.scrollIntoView({ block: 'nearest' });
+    else target.scrollIntoView({ block: 'start' });
   }
 
   function renderCard(completed: SealedRun) {
@@ -1832,12 +1835,16 @@ export async function attachApplication({ practice, learning, palette, settings:
         return;
       }
 
-      if ($('mode-more').open && event.key === 'Escape') {
-        event.preventDefault();
-        $('mode-more').open = false;
-        $('mode-more-label').focus();
+      if (event.key === 'Escape') {
+        const menu = document.querySelector<HTMLDetailsElement>('.practice-rail details[open]');
 
-        return;
+        if (menu) {
+          event.preventDefault();
+          menu.open = false;
+          menu.querySelector('summary')?.focus();
+
+          return;
+        }
       }
 
       const menuOpen = $('account').open || $('inbox').open;
@@ -2296,7 +2303,7 @@ export async function attachApplication({ practice, learning, palette, settings:
       { group: 'train', label: 'retest after drill', keywords: 'training drill retest fresh text compare comparison', hint: onOff(Boolean(learning.preferences.retest)), on: learning.preferences.retest, run: () => setTraining('retest', !learning.preferences.retest) },
       ...['system', 'dark', 'light'].map((mode) => ({ group: 'display', label: `theme · ${mode}`, keywords: 'colour color mode appearance', hint: themeMode() === mode ? 'current' : '', on: themeMode() === mode, run: () => setThemeMode(mode) })),
       ...([['dark', DARK_THEMES], ['light', LIGHT_THEMES]] as const).flatMap(([mode, themes]) => [
-        ...themes.map((theme) => [theme, theme] as const),
+        ...themes.map((theme) => [theme, themeName(theme)] as const),
         ...readCustomThemes(learning.preferences.customThemes).filter((custom) => colorsMode(custom.colors) === mode).map((custom) => [custom.id, custom.name] as const),
       ].map(([theme, name]) => ({ group: 'display', label: `${mode} theme · ${name}`, keywords: 'colour color appearance', hint: themeFor(mode) === theme ? 'current' : '', on: themeFor(mode) === theme, run: () => pickTheme(mode, theme) }))),
       ...([['22', 'small'], ['28', 'medium'], ['36', 'large']] as const).map(([size, name]) => ({ group: 'display', label: `text size · ${name}`, keywords: 'font passage bigger smaller', hint: learning.preferences.fontSize === size ? 'current' : '', on: learning.preferences.fontSize === size, run: () => { learning.preferences.fontSize = size; applyPreferences(); saveChoice('fontSize'); } })),

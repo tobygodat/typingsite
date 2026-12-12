@@ -100,7 +100,7 @@ test('standard mode shows its recipe, locks the settings that would change it, a
   await expect.poll(() => passageText(page)).not.toBe(first);
 
   // Leaving the standard test brings the person's own settings back untouched.
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(page.locator('#standard-options')).toBeHidden();
   await expect(page.locator('#punctuation-toggle')).toBeEnabled();
   await expect(page.locator('#punctuation-toggle')).not.toBeChecked();
@@ -138,8 +138,9 @@ test('a standard run keeps its own best, apart from a time test, and lists as st
 
   // A time test of the same length, with punctuation and stop on error, is still a different condition.
   await openView(page, 'Practice');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await page.locator('#duration-options [data-length="60"]').click();
+  await page.locator('#test-options-label').click();
   await page.locator('#punctuation-toggle').check();
   await openSettings(page, 'practice');
   await chooseSetting(page, 'correction-select', 'mandatory');
@@ -148,7 +149,9 @@ test('a standard run keeps its own best, apart from a time test, and lists as st
   await openView(page, 'Progress');
   await openProgressDetail(page, 'runs');
   await page.locator('.conditions-disclosure > summary').click();
-  await expect(page.getByRole('group', { name: 'Test' }).getByRole('button', { name: 'standard', exact: true })).toHaveCount(1);
+  await expect(page.locator('.conditions-disclosure > summary')).toContainText('standard');
+  await expect(page.locator('#progress-conditions')).toBeVisible();
+  await expect(page.locator('#progress-tests')).toBeHidden();
   await expect(page.locator('#run-history .run-row').first()).toContainText('standard');
   await page.screenshot({ path: shot(testInfo, 'progress-first-run-dark.png') });
 });
@@ -173,7 +176,7 @@ test('a fresh-text retest of a standard run draws a new standard passage and com
   await expect(page.locator('#comparison-wpm')).toHaveText('+4');
   // The person's own settings were never rewritten by the recipe.
   await openView(page, 'Practice');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(page.locator('#condition-line')).toContainText('english 200 · 30 s · plain · physical keyboard · continue on error');
 });
 

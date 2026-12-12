@@ -1,4 +1,4 @@
-import { test, expect, openApp, signInWithEmail, chooseWords, completePassage, typeInto, passageText } from './fixtures.js';
+import { test, expect, openApp, openView, signInWithEmail, chooseWords, completePassage, typeInto, passageText } from './fixtures.js';
 
 async function finishIn(page, ms) {
   const text = await passageText(page);
@@ -15,6 +15,8 @@ test('race the matching best, see the gap and retry without setting a best on re
   await page.clock.install();
   await openApp(page);
   await chooseWords(page);
+  // Browser input dispatch time must not change the 4.2 s versus 2 s margin.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   const first = await finishIn(page, 4200);
   const best = await page.locator('#result-wpm').textContent();
   await expect(page.locator('.result-best')).toHaveText('Personal best');
@@ -27,8 +29,10 @@ test('race the matching best, see the gap and retry without setting a best on re
   await expect(page.locator('.ghost-target')).toContainText(best);
   expect(await passageText(page)).toEqual(first);
   await typeInto(page, first.slice(0, 4));
+  // Let the ghost paint its first recorded character before comparing carets.
+  await page.clock.runFor(32);
   await expect(page.locator('#ghost-gap')).toHaveText('3 chars ahead');
-  await page.clock.fastForward(2000);
+  await page.clock.fastForward(2000 - 32);
   await typeInto(page, first.slice(4));
   await expect(page.locator('#ghost-result-heading')).toHaveText('You finished first.');
   await expect(page.locator('.ghost-finish .num')).toHaveText(/By 2\.\d+ s/);
@@ -88,6 +92,25 @@ test('two guests exchange a playable link and a rematch with clipboard fallback 
   } finally {
     await friend.close();
   }
+});
+
+test('a guest can share the finished passage from Challenge without signing in @compat', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.clock.install();
+  await openApp(page);
+  await chooseWords(page);
+  const passage = await finishIn(page, 7500);
+  const speed = await page.locator('#result-wpm').textContent();
+  await openView(page, 'Challenge');
+  const guest = page.locator('.guest-run');
+  await expect(guest).toContainText(`${speed} wpm`);
+  await guest.getByRole('button').click();
+  const link = guest.getByLabel('Challenge link', { exact: true });
+  await expect(link).toBeFocused();
+  await expect(page.locator('#account-dialog')).toBeHidden();
+  await page.goto(await link.inputValue());
+  await expect(page.locator('#session-title')).toHaveText('Race a friend');
+  expect(await passageText(page)).toBe(passage);
 });
 
 test('broken links leave practice playable and an incoming link never takes over active input', async ({ page }) => {

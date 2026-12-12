@@ -312,7 +312,7 @@ test('an exhausted quote pool refuses a retest and explains why', async ({ page 
   };
 
   await openApp(page);
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await note();
   await chooseQuoteFilter(page, 'length', 'medium');
   await note();
@@ -343,7 +343,7 @@ test('an exhausted quote pool refuses a retest and explains why', async ({ page 
 test('an empty quote filter says so and recovers', async ({ page }) => {
   await useCorpusFixture(page, 'empty-gentle');
   await openApp(page);
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await expect(page.locator('#quote-options')).toBeVisible();
   await chooseQuoteFilter(page, 'length', 'short');
   await chooseQuoteFilter(page, 'difficulty', 'gentle');

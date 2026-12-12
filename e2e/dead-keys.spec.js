@@ -79,7 +79,7 @@ async function accentKeys(page) {
 // Three of the five short precise quotes hold a quotation mark followed by a capital consonant
 // ("Back, "Measure, "Let); restarting shows an unseen one until a quote with a mark comes up.
 async function quoteWithMarks(page) {
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await chooseQuoteFilter(page, 'length', 'short');
   await chooseQuoteFilter(page, 'difficulty', 'precise');
   await expect(page.locator('#condition-line')).toContainText('precise');

@@ -963,14 +963,11 @@ test('every period ends today: a run saved on a day still ahead here waits for i
   assert.equal(stats.minutes, 5);
 });
 
-test('test shapes keep a mode\'s preset lengths in place, without runs, between the lengths that have them', () => {
+test('Progress offers only recorded lengths, including custom lengths', () => {
   const run = (conditions) => ({ conditions: { mode: 'words', punctuation: false, ...conditions } });
   const shapes = testShapes([run({ count: 25 }), run({ count: 40 }), run({ mode: 'quote', quoteLength: 'short' }), run({ mode: 'time', duration: 45 })]);
-  assert.deepEqual(shapes.map((s) => s.id), ['words:10', 'words:25', 'words:40', 'words:50', 'words:100',
-    'time:15', 'time:30', 'time:45', 'time:60', 'time:120', 'quote:short']);
-  assert.deepEqual(shapes.filter((s) => s.variants.length).map((s) => s.id), ['words:25', 'words:40', 'time:45', 'quote:short']);
-  assert.deepEqual(testShapes([run({ count: 25 })]).map((s) => s.id), ['words:10', 'words:25', 'words:50', 'words:100'],
-    'a mode never run gets no placeholders');
+  assert.deepEqual(shapes.map((s) => s.id), ['words:25', 'words:40', 'time:45', 'quote:short']);
+  assert.deepEqual(testShapes([run({ count: 25 })]).map((s) => s.id), ['words:25']);
 });
 
 test('condition sets at one length are named by every part they disagree on, in the conditions line\'s words', () => {

@@ -1,3 +1,4 @@
+import { Icon } from './icon.js';
 import { useSyncExternalStore } from 'react';
 import type { OnlineRaceController } from './online-race.js';
 import type { PeopleController } from './challenge-people-view.js';
@@ -8,8 +9,10 @@ interface TileProps { id: string; name: string; line: string; hidden?: boolean; 
 // A tile is one button: a name and one short line.
 function Tile({ id, name, line, hidden = false, busy = false, onPress }: TileProps) {
   return <button id={id} className="tile" type="button" hidden={hidden} aria-disabled={busy || undefined} onClick={onPress}>
+    <Icon name={id === 'open-daily' ? 'calendar' : id === 'open-local' ? 'keyboard' : 'link'} />
     <span className="tile-name">{name}</span>
     <span className="tile-line">{line}</span>
+    <Icon name="arrow" size={16} />
   </button>;
 }
 
@@ -26,9 +29,12 @@ export function ChallengeTiles({ controller, daily }: { controller: OnlineRaceCo
   const dailyView = useSyncExternalStore(daily.view.subscribe, daily.view.getSnapshot, daily.view.getSnapshot);
   const hasLinkRow = peopleView.rows.some((row) => row.state === 'link');
 
+  const local = <Tile id="open-local" name="One keyboard" line={view.signedIn ? 'take turns' : 'Take turns on one passage'} onPress={() => controller.show('local', { focus: true })} />;
+
   return <div className="challenge-tiles">
+    {!view.signedIn && local}
     <Tile id="people-race-link" name="Race by link" line="no account needed" hidden={!view.signedIn || hasLinkRow} busy={view.busy} onPress={controller.raceLink} />
     <Tile id="open-daily" name="Daily passage" line={dailyView.tile} onPress={() => controller.show('daily', { focus: true })} />
-    <Tile id="open-local" name="One keyboard" line="take turns" onPress={() => controller.show('local', { focus: true })} />
+    {view.signedIn && local}
   </div>;
 }

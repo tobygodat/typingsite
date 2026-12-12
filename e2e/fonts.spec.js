@@ -42,12 +42,12 @@ const caretOnLetter = (page) => page.evaluate(() => {
   };
 });
 
-test('Inter by default with no other font fetched; each pick changes only its own text and loads its file', async ({ page }) => {
+test('Geist Mono and Inter by default with no other font fetched; each pick changes only its own text and loads its file', async ({ page }) => {
   const requests = [];
   page.on('request', (request) => requests.push(request.url()));
   await openApp(page);
   await openSettings(page, 'appearance');
-  await expect(typingFont(page)).toHaveValue('inter');
+  await expect(typingFont(page)).toHaveValue('geist-mono');
   await expect(page.locator('#app-font input:checked')).toHaveValue('inter');
   expect(fontFiles(requests).every((file) => /^(inter|geist-mono)-/.test(file))).toBe(true);
 
@@ -78,7 +78,8 @@ test('the palette lists both fonts like theme and marks the current one', async 
   await expect(page.locator('html')).toHaveAttribute('data-app-font', 'source-serif');
   await page.locator('#palette-trigger').click();
   await page.keyboard.type('typing font');
-  await expect(page.locator('#palette-list [role="option"]', { hasText: 'typing font · ' })).toHaveCount(7);
+  await expect(page.locator('#palette-list [role="option"]', { hasText: 'typing font · ' })).toHaveCount(8);
+  await expect(page.locator('#palette-list')).toContainText('typing font · geist mono');
   await expect(page.locator('#palette-list [role="option"]', { hasText: 'typing font · fira code' })).toContainText('current');
   await page.keyboard.press('Escape');
   await openSettings(page, 'appearance');

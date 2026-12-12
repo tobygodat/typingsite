@@ -195,6 +195,44 @@ test('a member’s saved theme becomes its mode’s pick, and the picks paint be
   }
 });
 
+test('Studio palettes change only colors and keep the member’s typing preferences across reloads', async ({ page, supabase }) => {
+  const email = 'studio@stilltype.test';
+  supabase.addUser(email);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openApp(page);
+  await signInWithEmail(page, email);
+  await openSettings(page, 'appearance');
+  await expect(page.getByRole('radio', { name: 'Studio', exact: true })).toBeChecked();
+  await page.locator('#typing-font').selectOption('literata');
+  await chooseSetting(page, 'font-size', '36');
+  await chooseSetting(page, 'word-highlight', 'next');
+
+  const checkTyping = async () => {
+    await expect(page.locator('html')).toHaveAttribute('data-typing-font', 'literata');
+    await expect(page.locator('body')).toHaveAttribute('data-font-size', '36');
+    await expect(page.locator('body')).toHaveAttribute('data-word-highlight', 'next');
+  };
+
+  for (const name of ['Tide', 'Ember', 'Grove', 'Iris']) {
+    await chooseSetting(page, 'dark-theme', { label: name });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', name.toLowerCase());
+    await checkTyping();
+  }
+
+  await chooseSetting(page, 'light-theme', { label: 'Porcelain' });
+  await expect.poll(() => supabase.profileFor(email)?.preferences).toMatchObject({
+    darkTheme: 'iris', lightTheme: 'porcelain', typingFont: 'literata', fontSize: '36', wordHighlight: 'next',
+  });
+
+  for (const [colorScheme, theme] of [['light', 'porcelain'], ['dark', 'iris']]) {
+    await page.emulateMedia({ colorScheme });
+    await page.reload();
+    await expect(account(page)).toHaveAttribute('data-sync', 'synced');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await checkTyping();
+  }
+});
+
 test('the pre-accounts profile moves into the first empty account', async ({ page, supabase }) => {
   supabase.addUser('ada@stilltype.test');
 
