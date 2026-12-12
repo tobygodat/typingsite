@@ -2,7 +2,7 @@
 // records as they change here and in another tab, and reaching everything Challenge can do.
 import { peopleRows } from '../src/challenge-people.js';
 import { usePeopleFixture } from './people-fixture.js';
-import { test, expect, openApp, openView, signInWithEmail, phone, chooseWords } from './fixtures.js';
+import { chooseMore, test, expect, openApp, openView, signInWithEmail, phone, chooseWords } from './fixtures.js';
 
 test.setTimeout(90000);
 
@@ -134,13 +134,13 @@ test('a guest sees quick match, sign-in, the daily passage and One keyboard, and
   // The dock names the page; its heading is for assistive technology only.
   expect(await page.locator('#compete-heading').evaluate((node) => node.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
   await expect(page.getByRole('heading', { name: 'Quick match' })).toBeVisible();
-  await expect(page.locator('[data-guest]').first()).toHaveText('Sign in to be matched.');
+  await expect(page.getByRole('heading', { name: 'Race a friend' })).toBeVisible();
   await expect(page.locator('#people-list')).toBeHidden();
-  // The friends panel offers only sign-in; the tiles are the daily passage and One keyboard (Race by link needs an account).
-  await expect(page.locator('.people-panel button:visible')).toHaveText(['Sign in to keep friends']);
-  await expect(page.locator('.challenge-tiles .tile:visible .tile-name')).toHaveText(['Daily passage', 'One keyboard']);
-  await expect(page.getByRole('button', { name: 'Find a race' })).toBeVisible();
-  await page.getByRole('button', { name: 'Sign in to keep friends' }).click();
+  await expect(page.locator('#challenge-people .challenge-link')).toHaveCount(0);
+  await expect(page.locator('.challenge-tiles .tile:visible .tile-name')).toHaveText(['One keyboard', 'Daily passage']);
+  const signIn = page.locator('#challenge-people').getByRole('button', { name: /sign in/i });
+  await expect(signIn).toHaveCount(1);
+  await signIn.click();
   await expect(page.locator('#account-dialog')).toBeVisible();
 });
 
@@ -224,6 +224,13 @@ test.describe('on a phone', () => {
         .filter((box) => box.width < 44 || box.height < 44).map((box) => `${box.name} ${Math.round(box.width)}×${Math.round(box.height)}`));
 
       expect(small).toEqual([]);
+
+      await expect(page.locator('#challenge-toast')).toBeHidden();
+      const rank = page.locator('#rank-pill');
+      expect(await rank.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      const firstInvite = await page.getByRole('button', { name: /^Join Maya/ }).boundingBox();
+      const match = await page.locator('.quick-match-go').boundingBox();
+      expect(firstInvite.y + firstInvite.height).toBeLessThan(match.y);
 
       if (width === 390) {
         const dock = await page.locator('nav.dock').boundingBox();
@@ -311,7 +318,7 @@ test('the Race setup link says what a one-press Race uses, the room says it too,
 
   // Practice moves on; the race setup doesn't, and Match practice still shows.
   await openView(page, 'Practice');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await page.locator('#duration-options [data-length="30"]').click();
   await openView(page, 'Challenge');
   await expect(setup).toContainText('quote');

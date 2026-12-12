@@ -5,6 +5,7 @@ import { AsyncLifetime, pageLifetime } from './async-runtime.js';
 import { BASE_TOKENS, MAX_CUSTOM_THEMES, READABLE, THEME_TOKENS, cleanThemeName, contrastIssues, generatedColors, newThemeId, normalizeHex, themeMode } from './custom-themes.js';
 import type { CustomTheme, ThemeColors } from './custom-themes.js';
 import type { GeneratedTheme } from './account.js';
+import { DARK_THEMES, LIGHT_THEMES, themeName } from './themes.js';
 import { createStore } from './store.js';
 import type { SettingsController } from './settings.js';
 
@@ -113,10 +114,11 @@ export function createThemeEditor(initial?: ThemeEditorCallbacks) {
     close({ focus: false });
     const themes = callbacks.themes();
     const saved = themes.find((theme) => theme.id === id);
-    const current = themes.find((theme) => theme.id === callbacks?.currentTheme());
+    const active = callbacks.currentTheme();
+    const current = themes.find((theme) => theme.id === active);
     const base = saved ?? current;
     const colors = palette(base ? { ...base.colors } : Object.fromEntries(BASE_TOKENS.map((token) => [token, host?.resolve(token) ?? '#000000'])));
-    const label = current?.name || document.documentElement.dataset.theme;
+    const label = current?.name || themeName(active);
     opener = from ?? null;
     publish({ ...view.getSnapshot(), vibe: '', status: '', member: callbacks.signedIn(), expanded: saved ? 'edit' : 'new' });
     update({ id: saved?.id ?? null, name: saved ? saved.name : cleanThemeName(`${label} copy`), colors, hex: { ...colors }, invalid: {}, resolved: {}, nameInvalid: false });
@@ -227,7 +229,7 @@ export function createThemeEditor(initial?: ThemeEditorCallbacks) {
 
 export type ThemeEditorController = ReturnType<typeof createThemeEditor>;
 
-const BUILT_INS = { dark: ['dark', 'slate', 'terminal', 'midnight', 'nord'], light: ['light', 'paper', 'shadcn', 'soft', 'swiss', 'e-ink'] };
+const BUILT_INS = { dark: DARK_THEMES, light: LIGHT_THEMES };
 
 export function ThemeSettings({ controller, settings }: { controller: ThemeEditorController; settings: SettingsController }) {
   const view = useSyncExternalStore(controller.view.subscribe, controller.view.getSnapshot, controller.view.getSnapshot);
@@ -295,9 +297,15 @@ export function ThemeSettings({ controller, settings }: { controller: ThemeEdito
     </div>
     {(['dark', 'light'] satisfies Array<'dark' | 'light'>).map((mode) => <div className="preference-row" key={mode}>
       <div className="preference-copy"><strong id={`${mode}-theme-label`}>{mode} theme</strong></div>
-      <fieldset className="setting-options" id={`${mode}-theme`} aria-labelledby={`${mode}-theme-label`} disabled={selected.disabled[`${mode}-theme`] ?? false}>
-        {BUILT_INS[mode].map((value) => <label className="setting-option" key={value}><input type="radio" name={`${mode}-theme`} {...radio(`${mode}-theme`, value, mode)} /><span>{value}</span></label>)}
-        {choices.themes.filter((theme) => themeMode(palette(theme.colors)) === mode).map((theme) => <label className="setting-option" data-custom-option="" key={theme.id}><input type="radio" name={`${mode}-theme`} {...radio(`${mode}-theme`, theme.id, mode)} /><span>{theme.name}</span></label>)}
+      <fieldset className="setting-options theme-options" id={`${mode}-theme`} aria-labelledby={`${mode}-theme-label`} disabled={selected.disabled[`${mode}-theme`] ?? false}>
+        {BUILT_INS[mode].map((value) => <label className="setting-option" key={value}>
+          <input type="radio" name={`${mode}-theme`} {...radio(`${mode}-theme`, value, mode)} />
+          <span><i className="theme-swatch" data-swatch={value} aria-hidden="true" />{themeName(value)}</span>
+        </label>)}
+        {choices.themes.filter((theme) => themeMode(palette(theme.colors)) === mode).map((theme) => <label className="setting-option" data-custom-option="" key={theme.id}>
+          <input type="radio" name={`${mode}-theme`} {...radio(`${mode}-theme`, theme.id, mode)} />
+          <span><i className="theme-swatch" style={{ backgroundColor: theme.colors.ground, color: theme.colors.accent }} aria-hidden="true" />{theme.name}</span>
+        </label>)}
       </fieldset>
     </div>)}
     <form id="theme-editor" className="theme-editor" aria-label="Custom theme" noValidate hidden={!draft} aria-busy={view.generating} onSubmit={(event) => { event.preventDefault(); controller.submit(); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); controller.close(); } }}>

@@ -534,6 +534,9 @@ export function createInbox(initial?: InboxOptions) {
       releaseTimer = setTimeout(releaseToast);
     },
     hideToast,
+    hideDuplicateToast(matches: (row: InboxRow) => boolean) {
+      if (snapshot.toast && !snapshot.toast.waiting && !hovered && !focusHost?.toastFocused() && matches(snapshot.toast)) hideToast();
+    },
     refresh,
     notify,
     runChanged,

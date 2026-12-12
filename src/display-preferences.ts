@@ -4,7 +4,7 @@ import type { ProfileSync } from './profile-sync.js';
 import type { SettingsController } from './settings.js';
 import type { ThemeEditorController } from './theme-editor.js';
 import { showThemeOptions, wearColors } from './theme-editor.js';
-import { DARK_THEMES, LIGHT_THEMES } from './profile.js';
+import { DARK_THEMES, LIGHT_THEMES } from './themes.js';
 import type { CustomTheme } from './custom-themes.js';
 import { normalizeCustomThemes, readCustomThemes, themeMode as colorsMode } from './custom-themes.js';
 

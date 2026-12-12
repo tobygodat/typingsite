@@ -22,8 +22,8 @@ test('a custom time is validated in place, becomes the test length, and lasts fo
   await openApp(page);
   await expect(pill(page)).toHaveText('custom');
   await expect(pill(page)).toHaveAttribute('aria-pressed', 'false');
-  // On a wide screen the setup bar sets every option, "custom" included, in the mono face.
-  await expect(pill(page)).toHaveCSS('font-family', /^"?Geist Mono/);
+  // The setup bar uses the app font even though the passage is monospaced.
+  await expect(pill(page)).toHaveCSS('font-family', /^"?Inter/);
   const closed = await rowWidth(page);
 
   await pill(page).click();
@@ -107,7 +107,7 @@ test('a custom time has its own best and its retest keeps the custom length', as
 
 test('a custom word count sets the passage length and has its own bounds', async ({ page }) => {
   await openApp(page);
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await expect(pill(page)).toHaveAttribute('aria-label', 'custom word count');
   await pill(page).click();
   await expect(field(page)).toHaveAttribute('placeholder', '5–500');
@@ -128,9 +128,9 @@ test('a custom word count sets the passage length and has its own bounds', async
 
   // Time and words remember their own custom values.
   await page.locator('[data-action="run-again"]').click();
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(pill(page)).toHaveText('custom');
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await expect(pill(page)).toHaveText('12');
 });
 
@@ -153,7 +153,7 @@ test('Escape cancels, leaving the field applies a valid value, and another pill 
   await page.keyboard.press('Tab');
   await expect(page.locator('#condition-line')).toContainText('· 50 s ·');
   await expect(pill(page)).toHaveText('50');
-  await expect(page.locator('#punctuation-toggle')).toBeFocused();
+  await expect(page.locator('#test-options-label')).toBeFocused();
 
   // Clicking away with a bad number keeps the old length and says why.
   await pill(page).click();
@@ -216,7 +216,7 @@ test('custom text hides the custom length, and the palette leaves custom text fo
 
 test('the palette opens the custom field, switching mode when needed', async ({ page }) => {
   await openApp(page);
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await page.keyboard.press('Control+k');
   await page.keyboard.type('custom time');
   await expect(page.locator('#palette-list [aria-selected="true"]')).toContainText('custom time…');
@@ -240,7 +240,7 @@ test('the palette opens the custom field, switching mode when needed', async ({ 
 
   // Mid-run, the command restarts the run so a timer can't end under the open field.
   await field(page).press('Escape');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await typeInto(page, (await passageText(page)).slice(0, 4));
   await page.keyboard.press('Control+k');
   await page.keyboard.type('custom time');
@@ -300,7 +300,7 @@ test('the palette’s custom length after a finished quote draws no quote just t
   supabase.addUser('ada@stilltype.test');
   await openApp(page);
   await signInWithEmail(page, 'ada@stilltype.test');
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await chooseQuoteFilter(page, 'length', 'short');
   await completePassage(page);
 
@@ -325,7 +325,7 @@ test('a signed-in custom length is saved with the account', async ({ page, supab
   await openApp(page);
   await signInWithEmail(page, 'ada@stilltype.test');
   await setCustom(page, 45);
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await setCustom(page, 75);
   await page.locator('#duration-options [data-length="25"]').click();
   await expect.poll(() => supabase.profileFor('ada@stilltype.test')?.preferences, { timeout: 10_000 })
@@ -338,7 +338,7 @@ test('a signed-in custom length is saved with the account', async ({ page, supab
   await pill(page).click();
   await expect(field(page)).toHaveValue('75');
   await field(page).press('Escape');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(pill(page)).toHaveText('45');
   await expect(page.locator('#condition-line')).toContainText('· 45 s ·');
 });
@@ -361,7 +361,7 @@ test('the field and its message fit a 390px and a 320px phone', async ({ page })
     expect(note.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
     expect(note.y + note.height).toBeLessThanOrEqual(measure.y + 1);
     expect(note.height).toBeLessThan(26);
-    await page.locator('#mode-words').click();
+    await chooseMore(page, 'mode-words');
     await pill(page).click();
     await field(page).fill('75');
     expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -392,7 +392,7 @@ test('screenshots', async ({ page }, testInfo) => {
   // A real-paced custom word run, so the run card shows a plausible score.
   await page.emulateMedia({ colorScheme: 'dark' });
   await openApp(page);
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await setCustom(page, 35);
   await typeInto(page, await passageText(page), '#typing-input', { delay: 130 });
   await expect(page.locator('#run-card')).toBeVisible();

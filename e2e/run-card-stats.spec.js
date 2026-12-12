@@ -85,9 +85,9 @@ test('the words list is one tab stop whose words show their pace by keyboard', a
   await expect(detail).toBeHidden();
   await expect(list.locator('[tabindex="0"]')).toHaveCount(1);
 
-  // Finish focuses "run again" at the card's foot; Shift+Tab walks back to the list's one stop.
+  // Run again precedes the graph and the word list in reading order.
   for (let i = 0; i < 12 && !(await words.first().evaluate((node) => node === document.activeElement)); i += 1) {
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
   }
 
   await expect(words.first()).toBeFocused();

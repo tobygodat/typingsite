@@ -1,3 +1,6 @@
+import type { PracticeSession } from './practice-session.js';
+import { ChallengeLink, Copy } from './results-card.js';
+import { Icon } from './icon.js';
 import { raceSetupText } from './race-options.js';
 import { Component, createRef, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
@@ -28,25 +31,38 @@ export function OnlineRaceError({ controller }: Props) {
   return <p id="online-error" className="field-error" role="alert">{view.error}</p>;
 }
 
-export function OnlineRacePeople({ controller, children }: Props & { children?: ReactNode }) {
+function GuestRace({ practice }: { practice: PracticeSession }) {
+  const result = useSyncExternalStore(practice.result.subscribe, practice.result.getSnapshot, practice.result.getSnapshot);
+
+  return <section className="guest-race" aria-labelledby="guest-race-heading">
+    <h2 id="guest-race-heading">Race a friend</h2>
+    {result?.canShare && <div className="guest-run">
+      <p>Your last run{result.wpm !== null && <><span className="guest-separator"> · </span><Copy parts={[{ kind: 'speed', wpm: result.wpm }]} /></>}</p>
+      <ChallengeLink variant="guest" key={result.id} create={practice.commands.challengeLink} />
+    </div>}
+  </section>;
+}
+
+export function OnlineRacePeople({ controller, practice, children }: Props & { practice: PracticeSession; children: ReactNode }) {
   const view = useOnline(controller);
+  const quick = view.controllers && <QuickMatch controller={view.controllers.quick} />;
 
   return <div id="challenge-people" className="people" hidden={view.mode !== 'people' || Boolean(view.room || view.joining)} onKeyDown={preventChallengeRepeat}>
-    <div className="challenge-panels">
-      {view.controllers && <QuickMatch controller={view.controllers.quick} />}
+    {view.signedIn ? <div className="challenge-panels">
       <section className="panel people-panel" aria-labelledby="people-heading">
-        <header className="panel-head"><h2 id="people-heading" className="panel-title">friends</h2>
+        <header className="panel-head"><h2 id="people-heading" className="panel-title"><Icon name="friends" />Friends</h2>
           <div className="people-tools">
-            <button id="people-setup" className="panel-select" type="button" data-signed-in="" hidden={!view.signedIn} onClick={() => controller.show('setup', { focus: true })}><span className="panel-select-label"><span className="sr-only">Race </span>setup</span> <span id="people-setup-conditions" className="people-conditions">{view.setupText}</span><Chevron /></button>
-            <button id="people-add" className="people-add" type="button" data-signed-in="" hidden={!view.signedIn} onClick={() => controller.show('add', { focus: true })}><Plus />Add a friend</button>
+            <button id="people-setup" className="panel-select" type="button" onClick={() => controller.show('setup', { focus: true })}><span className="panel-select-label"><span className="sr-only">Race </span>setup</span> <span id="people-setup-conditions" className="people-conditions">{view.setupText}</span><Chevron /></button>
+            <button id="people-add" className="people-add" type="button" onClick={() => controller.show('add', { focus: true })}><Plus />Add a friend</button>
           </div>
         </header>
         {view.controllers && <ChallengePeople controller={view.controllers.people} />}
-        <button id="online-signin" className="btn btn-secondary people-signin" type="button" data-guest="" hidden={view.signedIn} onClick={controller.signIn}>Sign in to keep friends</button>
         <p id="people-status" className="online-copy people-status" role="status">{view.peopleStatus}</p>
       </section>
-    </div>
+      {quick}
+    </div> : <GuestRace practice={practice} />}
     {children}
+    {!view.signedIn && quick}
   </div>;
 }
 

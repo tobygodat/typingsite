@@ -1,3 +1,4 @@
+import { Icon } from './icon.js';
 import { PracticeIntro, PracticeBest, PracticeEgg } from './practice-intro.js';
 import { GhostResult } from './ghost-result.js';
 import { GhostOffer } from './ghost-offer.js';
@@ -26,19 +27,30 @@ import { PracticeControls } from './practice-controls.js';
 import { TypingSurface } from './typing-surface.js';
 import { ResultsCard } from './results-card.js';
 
+function Wordmark() {
+  return <><svg className="brand-mark" aria-hidden="true" width="34" height="33" viewBox="0 0 34 33" fill="currentColor"><g transform="translate(8 0) skewX(-16)"><rect x="0" y="13" width="6.5" height="16" rx="2.5"/><rect x="9.5" y="4" width="6.5" height="25" rx="2.5"/><rect x="19" y="8" width="6.5" height="21" rx="2.5"/></g></svg><span className="brand-word">stilltype</span></>;
+}
+
 export function App({ practice, learning, palette, settings, compose, quoteFilters, themeEditor, wallpaper, accounts, deletion, inbox, friendsBoard, suggestion, importing, release, historyClear, onlineRace, editors, lengthEditor, challenge, navigation, ghostOffer, ghostResult, displayedUnits }: Application) {
   useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
   const kind = useSyncExternalStore(practice.intro.subscribe, () => practice.intro.getSnapshot().kind, () => practice.intro.getSnapshot().kind);
-  const composing = useSyncExternalStore(practice.controls.subscribe, () => practice.controls.getSnapshot().composing, () => practice.controls.getSnapshot().composing);
+  const controls = useSyncExternalStore(practice.controls.subscribe, practice.controls.getSnapshot, practice.controls.getSnapshot);
+  const { composing } = controls;
+  const selectedList = () => settings.view.getSnapshot().selected['word-list'];
+  const wordList = useSyncExternalStore(settings.view.subscribe, selectedList, selectedList);
   const view = useSyncExternalStore(navigation.view.subscribe, navigation.view.getSnapshot, navigation.view.getSnapshot);
   const shown = view.screen === 'results' ? 'practice' : view.screen;
+
+  const showWordList = view.screen === 'practice' && kind === 'practice' && !controls.custom && !composing && (controls.mode === 'time' || controls.mode === 'words');
   const restartLabel = bindingLabel(view.keys.restart);
 
   // The footer sits where it is seen, so the tab order follows the eye: at the foot of the side bar, or of the page.
   const footerInSideBar = view.placement === 'side' && view.wide;
 
   const footer = <footer className="site-footer">
+    {showWordList && wordList && <button className="word-list-trigger" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" onClick={(event) => settings.open('practice', event.currentTarget)}><Icon name="globe" size={17} />English {wordList}</button>}
     <PracticeBest practice={practice} />
+    {view.screen === 'practice' && !composing && <span className="command-hint key-hint" aria-hidden="true"><kbd className="command-key">{bindingLabel(view.keys.commands)}</kbd> Commands</span>}
     <AccountGuestNote controller={accounts} />
     <span className="footer-links">
       <button id="suggest-trigger" className="footer-link" type="button" aria-haspopup="dialog" aria-controls="suggest-dialog" onClick={() => suggestion.open()}>suggest a feature</button>
@@ -52,8 +64,9 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
 
   <div className="app-shell">
     <div id="side-bar" className="dock-zone">
+      <span className="phone-brand" aria-hidden="true"><Wordmark /></span>
       <nav className="dock" aria-label="Main navigation">
-        <a className={shown === 'practice' ? 'brand is-active' : 'brand'} href="#practice" data-nav="practice" aria-label="Stilltype practice" aria-current={shown === 'practice' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); navigation.go('practice'); }}><span className="brand-word">stilltype</span><span className="brand-dot" aria-hidden="true">.</span></a>
+        <a className={shown === 'practice' ? 'brand is-active' : 'brand'} href="#practice" data-nav="practice" aria-label="Stilltype practice" aria-current={shown === 'practice' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); navigation.go('practice'); }}><Wordmark /></a>
 
         <button id="side-bar-toggle" className="side-toggle" type="button" aria-controls="side-bar" aria-expanded={!view.sideHidden} aria-label={view.sideHidden ? 'Show side bar' : 'Hide side bar'} onClick={() => navigation.toggleSideBar()}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.6" /><path d="M5.75 5.5v5" /></svg>
@@ -61,22 +74,22 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
 
         <div className="dock-nav glide" data-glide="current">
           <span className="glide-pill" aria-hidden="true"></span>
-          <button className={shown === 'practice' ? 'nav-item is-active' : 'nav-item'} type="button" data-nav="practice" aria-current={shown === 'practice' ? 'page' : undefined} onClick={() => navigation.go('practice')}><span className="nav-label-short">type</span> <span className="nav-label-full">practice</span></button>
-          <button className={shown === 'train' ? 'nav-item is-active' : 'nav-item'} type="button" data-nav="train" aria-current={shown === 'train' ? 'page' : undefined} onClick={() => navigation.go('train')}>train</button>
-          <button className={shown === 'progress' ? 'nav-item is-active' : 'nav-item'} type="button" data-nav="progress" aria-current={shown === 'progress' ? 'page' : undefined} onClick={() => navigation.go('progress')}><span className="nav-label-short">track</span> <span className="nav-label-full">progress</span></button>
-          <button className={shown === 'compete' ? 'nav-item is-active' : 'nav-item'} type="button" data-nav="compete" aria-current={shown === 'compete' ? 'page' : undefined} onClick={() => navigation.go('compete')}><span className="nav-label-short">race</span> <span className="nav-label-full">challenge</span></button>
+          <button className={shown === 'practice' ? 'nav-item is-active' : 'nav-item'} type="button" data-nav="practice" aria-current={shown === 'practice' ? 'page' : undefined} onClick={() => navigation.go('practice')}><Icon name="keyboard" /><span className="nav-label-short">type</span> <span className="nav-label-full">practice</span></button>
+          <button className={shown === 'train' ? 'nav-item is-active' : 'nav-item'} type="button" data-nav="train" aria-current={shown === 'train' ? 'page' : undefined} onClick={() => navigation.go('train')}><Icon name="training" />train</button>
+          <button className={shown === 'progress' ? 'nav-item is-active' : 'nav-item'} type="button" data-nav="progress" aria-current={shown === 'progress' ? 'page' : undefined} onClick={() => navigation.go('progress')}><Icon name="progress" /><span className="nav-label-short">track</span> <span className="nav-label-full">progress</span></button>
+          <button className={shown === 'compete' ? 'nav-item is-active' : 'nav-item'} type="button" data-nav="compete" aria-current={shown === 'compete' ? 'page' : undefined} onClick={() => navigation.go('compete')}><Icon name="flag" /><span className="nav-label-short">race</span> <span className="nav-label-full">challenge</span></button>
         </div>
 
         <span className="dock-sep" aria-hidden="true"></span>
 
         <button id="palette-trigger" className="dock-command" type="button" aria-label="Commands" aria-haspopup="dialog" aria-controls="palette" aria-keyshortcuts={ariaShortcuts(view.keys.commands) || undefined} onClick={() => palette.open()}>
-          <svg className="search-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+          <Icon name="command" />
           <span className="dock-label" aria-hidden="true">commands</span>
           <kbd className="dock-key key-hint" aria-hidden="true">{bindingLabel(view.keys.commands)}</kbd>
         </button>
 
         <button id="settings-trigger" onClick={() => settings.open()} className="dock-command dock-settings" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings-dialog">
-          <svg className="settings-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+          <Icon name="gear" />
           <span className="dock-label" aria-hidden="true">settings</span>
         </button>
       </nav>
@@ -117,7 +130,8 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
             </div>
             <div className="typing-actions">
               <button id="restart-button" className="icon-control" type="button" title={view.keys.restart ? `Restart test (${restartLabel})` : 'Restart test'} aria-label="Restart test" aria-keyshortcuts={ariaShortcuts(view.keys.restart) || undefined} onClick={() => navigation.restart()}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7" /></svg>
+                <Icon name="restart" />Restart
+                {view.keys.restart && <kbd id="restart-key-hint" className="restart-key-hint key-hint" aria-hidden="true">{restartLabel}</kbd>}
               </button>
             </div>
           </div>
@@ -136,9 +150,8 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
 
         <div className="shortcut-row key-hint" aria-hidden="true">
           <span className="compose-shortcut"><kbd className="mod-key">{view.mac ? '⌘' : 'ctrl'}</kbd><kbd>enter</kbd> done</span>
-          <span className="practice-shortcut"><kbd id="restart-key-hint" className="restart-key-hint">{restartLabel}</kbd> restart</span>
           <span className="compose-shortcut"><kbd className="restart-key-hint">{restartLabel}</kbd> start over</span>
-          <span><kbd className="command-key">{bindingLabel(view.keys.commands)}</kbd> commands</span>
+          <span className="compose-shortcut"><kbd className="command-key">{bindingLabel(view.keys.commands)}</kbd> commands</span>
         </div>
       </section>
 
@@ -148,7 +161,7 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
 
       <ProgressScreen learning={learning} visible={shown === 'progress'} />
 
-      <ChallengeScreen onlineRace={onlineRace} friendsBoard={friendsBoard} local={challenge.local} daily={challenge.daily} visible={shown === 'compete'} />
+      <ChallengeScreen practice={practice} onlineRace={onlineRace} friendsBoard={friendsBoard} local={challenge.local} daily={challenge.daily} visible={shown === 'compete'} />
     </main>
 
     {!footerInSideBar && footer}

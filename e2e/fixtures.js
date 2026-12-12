@@ -66,8 +66,7 @@ export async function insertPlainText(page, text) {
 
 // Picks a test shape from the practice controls, as a person would.
 export async function chooseWords(page, count = 10) {
-  await closeSettings(page);
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await page.locator(`#duration-options [data-length="${count}"]`).click();
   await expect(page.locator('#condition-line')).toContainText(`${count} words`);
 }
@@ -108,7 +107,7 @@ export async function freshTextCheck(page) {
   return { baseline, retest };
 }
 
-// Code, standard, compose, custom text and lessons sit behind "more" in the practice controls.
+// The mode picker includes custom text, drills and lessons.
 export async function chooseMore(page, id) {
   await closeSettings(page);
 

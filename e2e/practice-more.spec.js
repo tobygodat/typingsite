@@ -1,16 +1,16 @@
-// The practice controls' "more" menu: the rarer modes and the way into lessons, behind one disclosure.
-import { test, expect, openApp, passageText } from './fixtures.js';
+// The practice controls' "more" menu: all modes and the way into lessons, behind one disclosure.
+import { chooseMore, test, expect, openApp, passageText } from './fixtures.js';
 
-const MORE = ['code', 'standard', 'book', 'compose', 'custom', 'drill', 'learn to type'];
+const MORE = ['time', 'words', 'quote', 'code', 'standard', 'book', 'compose', 'custom', 'drill', 'learn to type'];
 
-test('modes, lengths and punctuation sit in one borderless line, side by side; "more" names the mode chosen inside it', async ({ page }) => {
+test('mode, lengths and options sit in one borderless line, side by side; "more" names the mode chosen inside it', async ({ page }) => {
   await openApp(page);
   const rail = page.locator('.practice-rail');
   await expect(rail).toHaveCSS('border-top-style', 'none');
   await expect(rail).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   let previous;
 
-  for (const group of ['.mode-options', '#duration-options', '#punctuation-switch']) {
+  for (const group of ['.mode-options', '#duration-options', '#test-options-label']) {
     await expect(rail.locator(group)).toBeVisible();
     await expect(rail.locator(group)).toHaveCSS('border-top-style', 'none');
     const box = await rail.locator(group).boundingBox();
@@ -23,29 +23,26 @@ test('modes, lengths and punctuation sit in one borderless line, side by side; "
     previous = box;
   }
 
-  // Only time, words and quote show until "more" opens.
+  await expect(page.locator('#mode-words')).toBeHidden();
   await expect(page.locator('.mode-more-menu')).toBeHidden();
-  await expect(page.locator('#mode-more-label')).toHaveText('more');
+  await expect(page.locator('#mode-more-label')).toHaveText('time');
 
   await page.locator('#mode-more-label').click();
   await expect(page.locator('.mode-more-menu button')).toHaveText(MORE);
   await page.locator('#mode-standard').click();
   await expect(page.locator('.mode-more-menu')).toBeHidden();
   await expect(page.locator('#mode-more-label')).toHaveText('standard');
-  await expect(page.locator('#mode-more')).toHaveAttribute('data-active', '');
+  await expect(page.locator('#mode-standard')).toHaveAttribute('aria-pressed', 'true');
 
-  // The ink window rests on the renamed summary, as it would on any chosen mode, and inks its name.
-  const summary = await page.locator('#mode-more-label').boundingBox();
-  await expect.poll(() => rail.locator('.mode-options > .glide-ink').evaluate((ink) => {
-    const box = ink.getBoundingClientRect();
-    const [right, left] = getComputedStyle(ink).clipPath.match(/inset\([-\d.]+px ([-\d.]+)px [-\d.]+px ([-\d.]+)px/).slice(1).map(Number);
-
-    return { left: box.left + left, width: box.width - left - right, label: ink.querySelector('.is-disclosure')?.textContent };
-  }).then(({ left, width, label }) => ({ off: Math.abs(left - summary.x) + Math.abs(width - summary.width) < 2, label }))).toEqual({ off: true, label: 'standard' });
-
-  await page.locator('#mode-time').click();
-  await expect(page.locator('#mode-more-label')).toHaveText('more');
-  await expect(page.locator('#mode-more')).not.toHaveAttribute('data-active');
+  await chooseMore(page, 'mode-time');
+  await expect(page.locator('#mode-more-label')).toHaveText('time');
+  await expect(page.locator('#punctuation-switch')).toBeHidden();
+  await page.locator('#test-options-label').click();
+  await expect(page.locator('#punctuation-switch')).toBeVisible();
+  await expect(page.locator('#adaptive-switch')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#test-options-label')).toBeFocused();
+  await expect(page.locator('#punctuation-switch')).toBeHidden();
 });
 
 test('Escape closes "more" without restarting, and a click elsewhere closes it too', async ({ page }) => {
@@ -89,7 +86,7 @@ for (const width of [1280, 390]) {
   test(`at ${width}px quote filters share the setup bar and expanded panels clear it`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await openApp(page);
-    await page.locator('#mode-quote').click();
+    await chooseMore(page, 'mode-quote');
     await expect(page.locator('.practice-rail #quote-options')).toBeVisible();
     await expect(page.locator('#duration-options')).toBeHidden();
     const setup = await page.locator('.practice-controls').boundingBox();
@@ -100,11 +97,10 @@ for (const width of [1280, 390]) {
 
     if (width > 900) {
       const modes = await page.locator('.practice-rail .mode-options').boundingBox();
-      const punctuation = await page.locator('#punctuation-switch').boundingBox();
+      await expect(page.locator('#test-options-label')).toBeHidden();
       expect(filters.y + filters.height / 2).toBe(modes.y + modes.height / 2);
-      expect(filters.y + filters.height / 2).toBe(punctuation.y + punctuation.height / 2);
       expect(filters.x).toBeGreaterThanOrEqual(modes.x + modes.width);
-      expect(filters.x + filters.width).toBeLessThanOrEqual(punctuation.x);
+      expect(filters.x + filters.width).toBeLessThanOrEqual(setup.x + setup.width);
     }
 
     for (const [mode, panel] of PANELS) {
@@ -130,3 +126,17 @@ for (const width of [1280, 390]) {
     }
   });
 }
+
+test('the footer opens the current word list in Practice settings and follows the selected list', async ({ page }) => {
+  await openApp(page);
+  const picker = page.locator('.word-list-trigger');
+  await expect(picker).toHaveText('English 200');
+  await picker.click();
+  await expect(page.locator('#settings-practice')).toBeVisible();
+  await page.locator('#word-list input[value="1k"]').check();
+  await page.locator('#settings-done').click();
+  await expect(picker).toHaveText('English 1k');
+  await expect(page.locator('#condition-line')).toContainText('1k');
+  await chooseMore(page, 'mode-quote');
+  await expect(picker).toBeHidden();
+});

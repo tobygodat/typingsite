@@ -33,6 +33,7 @@ async function challengeWithGuest(page, browser, supabase) {
 test('plain Challenge races the practice setup, both players get the same text, and a rematch keeps it', async ({ page, browser, supabase }) => {
   await host(page, supabase);
   await chooseWords(page, 10);
+  await page.locator('#test-options-label').click();
   await page.locator('#punctuation-switch').click();
   const { room, context, guest } = await challengeWithGuest(page, browser, supabase);
 
@@ -60,7 +61,7 @@ test('plain Challenge races the practice setup, both players get the same text, 
   } finally { await context.close(); }
 });
 
-test('Race setup shows the practice setup in the practice controls, and what it sets holds for races until Match practice', async ({ page, browser, supabase }) => {
+test('Race setup starts with practice settings, and what it sets holds for races until Match practice', async ({ page, browser, supabase }) => {
   await host(page, supabase);
   await chooseWords(page, 25);
   await openView(page, 'Challenge');
@@ -70,15 +71,11 @@ test('Race setup shows the practice setup in the practice controls, and what it 
   await expect(page.locator('#people-setup-heading')).toBeFocused();
   await expect(options).toBeVisible();
   await expect(page.locator('#online-customize-reset')).toBeHidden();
-  // It opens on the practice setup, in the practice row's own controls.
   const mode = (name) => options.getByRole('button', { name, exact: true });
   await expect(mode('words')).toHaveAttribute('aria-pressed', 'true');
   await expect(options.getByRole('button', { name: '25 words' })).toHaveAttribute('aria-pressed', 'true');
-  // Control glide removes no-anim two frames after positioning a newly opened group.
-  const practice = page.locator('.practice-rail .mode-options, #duration-options');
-  await expect(practice).toHaveCount(2);
-  await expect(practice.and(page.locator('.no-anim'))).toHaveCount(0);
-  await expect(options.locator('.segmented')).toHaveClass(await practice.evaluateAll((groups) => groups.map((group) => group.className)));
+  await expect(options.locator('[data-mode]')).toHaveText(['time', 'words', 'quote']);
+  await expect(options.locator('[data-length]')).toHaveText(['10', '25', '50', '100']);
   await expect(options.locator('[id]')).toHaveCount(0);
   await mode('time').click();
   await options.getByRole('button', { name: '15 seconds' }).click();

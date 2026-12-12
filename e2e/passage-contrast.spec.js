@@ -3,6 +3,7 @@
 // (DESIGN.md), at least 2.2:1 and well below typed text; the caret keeps 3:1. In every theme, on desktop and phone.
 // tests/contrast.test.js checks the token pairs; e2e/light-contrast.spec.js the ghost caret; this one the
 // passage as painted.
+import { DARK_THEMES, LIGHT_THEMES } from '../src/themes.js';
 import { test, expect, openApp, chooseWords, passageText, chooseSetting, closeSettings } from './fixtures.js';
 
 const rgba = (value) => {
@@ -97,11 +98,8 @@ const seedRandom = () => {
   };
 };
 
-const DARK_THEMES = new Set(['dark', 'slate', 'terminal', 'midnight', 'nord']);
-const THEMES = ['dark', 'light', 'slate', 'paper', 'shadcn', 'terminal', 'soft', 'midnight', 'swiss', 'e-ink', 'nord'];
-
-for (const theme of THEMES) {
-  const mode = DARK_THEMES.has(theme) ? 'dark' : 'light';
+for (const theme of [...DARK_THEMES, ...LIGHT_THEMES]) {
+  const mode = DARK_THEMES.includes(theme) ? 'dark' : 'light';
 
   for (const [label, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]]) {
     test(`${theme} theme, ${label}: untyped, typed and mistyped letters and the caret stay readable`, async ({ page }) => {

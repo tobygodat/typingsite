@@ -400,7 +400,7 @@ test('a timed fluid run full of skipped words goes out as a ghost with every wor
   await page.clock.install({ time: new Date('2026-10-01T12:00:00Z') });
   await openApp(page);
   await signInWithEmail(page, 'ada@stilltype.test');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await page.locator('#duration-options [data-length="15"]').click();
   await expect(page.locator('#condition-line')).toContainText('15 s');
   const words = (await passageText(page)).split(' ');

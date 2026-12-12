@@ -1,4 +1,4 @@
-import { test, expect, openApp, passageText, chooseQuoteFilter, openView, openSettings, chooseSetting, phone } from './fixtures.js';
+import { chooseMore, test, expect, openApp, passageText, chooseQuoteFilter, openView, openSettings, chooseSetting, phone } from './fixtures.js';
 
 const combo = (page, name = 'length') => page.getByRole('combobox', { name, exact: true });
 const list = (page, name = 'length') => page.getByRole('listbox', { name, exact: true });
@@ -6,7 +6,7 @@ const active = async (page, name = 'length') => page.locator(`#${await combo(pag
 
 async function quotes(page) {
   await openApp(page);
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
 }
 
 test('pointer picks both filters, current checks follow preferences, same choice does not reset', async ({ page }) => {
@@ -122,9 +122,9 @@ test('commands cancel drafts, mode and view changes dismiss, imports refresh val
   await expect(list(page)).toBeHidden();
   await page.keyboard.press('Escape');
   await combo(page).click();
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(list(page)).toBeHidden();
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await combo(page).click();
   await openView(page, 'Progress');
   await expect(list(page)).toBeHidden();
@@ -150,9 +150,9 @@ for (const width of [1280, 1000, 901, 900, 390, 320]) {
     // The rail is one strip where the page column is 952px or more (1000px under the top bar): the groups meet.
     if ((await page.locator('#main-content').boundingBox()).width >= 952) {
       const modes = await page.locator('.practice-rail .mode-options').boundingBox();
-      const punctuation = await page.locator('#punctuation-switch').boundingBox();
-      expect(Math.abs(middle.x - modes.x - modes.width)).toBeLessThan(1);
-      expect(Math.abs(punctuation.x - middle.x - middle.width)).toBeLessThan(1);
+      expect(middle.x).toBeGreaterThanOrEqual(modes.x + modes.width);
+      expect(middle.y + middle.height / 2).toBe(modes.y + modes.height / 2);
+      await expect(page.locator('#test-options-label')).toBeHidden();
     }
 
     const passage = await page.locator('#text-display').boundingBox();

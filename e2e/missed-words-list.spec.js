@@ -64,7 +64,7 @@ test('words missed across runs build the palette’s list, which starts an uncou
   await openApp(page);
   expect(await keepMissingCount(page)).toBe(0);
   // Short original quotes: real sentences, where common words recur from run to run.
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await chooseQuoteFilter(page, 'length', 'short');
 
   const tally = new Map();

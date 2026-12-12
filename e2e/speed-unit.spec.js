@@ -534,7 +534,7 @@ test.describe('narrow phone 320px, a two-minute run', () => {
 
   test('a three-digit live cpm beside a three-digit timer fits mid-run', async ({ page }) => {
     await openApp(page);
-    await page.locator('#mode-time').click();
+    await chooseMore(page, 'mode-time');
     await page.locator('#duration-options [data-length="120"]').click();
     await expect(page.locator('#condition-line')).toContainText('120 s');
     await command(page, 'speed unit · cpm');

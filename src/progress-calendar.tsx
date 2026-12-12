@@ -35,8 +35,7 @@ class Calendar extends Component<{ view: CalendarView }, CalendarState, Calendar
   scroller = createRef<HTMLDivElement>();
   months = createRef<HTMLDivElement>();
   cells = new Map<string, HTMLSpanElement>();
-  // A month's name is wider than its week, so it shows only while its week is whole in view: a week past the
-  // scroller's edge would otherwise leave a sliver of its name there.
+  // Show only whole month names at the scroller’s edges.
   labels: IntersectionObserver | null = null;
   // A finger leaves the calendar as it lifts, so a tapped day's tip stays until a tap lands elsewhere.
   dismiss = (event: PointerEvent) => {

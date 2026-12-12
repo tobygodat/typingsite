@@ -74,7 +74,7 @@ export function ProgressCells({ progress }: { progress: ProgressSections }) {
   const open = (detail: ProgressDetail, opener: HTMLElement) => progress.navigation.open(detail, { opener });
   const fixed = movers.rows.map((row) => row.unit);
   const shownUnits = fixed.slice(0, 3).join(' · ') + (fixed.length > 3 ? ` +${fixed.length - 3}` : '');
-  const label = unitText('{unit}') + (lead.week ? ` · ${lead.week}` : '');
+  const label = <><span data-speed-unit="">{unitText('{unit}')}</span>{lead.week ? ` · ${lead.week}` : ''}</>;
 
   return <div id="week-cells" className="cells week-cells">
     <div id="week-lead" className="cell lead-cell" data-state={lead.state} data-tone={lead.tone}>

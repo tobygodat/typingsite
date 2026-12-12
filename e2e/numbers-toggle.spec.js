@@ -1,4 +1,4 @@
-import { test, expect, openProgressDetail, openApp, chooseWords, completePassage, finishDrill, passageText, openSettings, openView, signInWithEmail, chooseSetting, closeSettings, freshTextCheck } from './fixtures.js';
+import { chooseMore, test, expect, openProgressDetail, openApp, chooseWords, completePassage, finishDrill, passageText, openSettings, openView, signInWithEmail, chooseSetting, closeSettings, freshTextCheck } from './fixtures.js';
 import { dailyPassage } from '../src/insights.js';
 import { quoteCorpus } from '../src/typing.js';
 
@@ -50,7 +50,8 @@ test('numbers live in test content settings, default off, and keep practice best
   await openView(page, 'Progress');
   await openProgressDetail(page, 'runs');
   await page.locator('.conditions-disclosure > summary').click();
-  await page.getByRole('group', { name: 'Test' }).getByRole('button', { name: '10 words' }).click();
+  await expect(page.locator('.conditions-disclosure > summary')).toContainText('10 words');
+  await expect(page.locator('#progress-tests')).toBeHidden();
   const variants = page.getByRole('combobox', { name: 'Conditions', exact: true });
   await expect(variants.locator('option')).toHaveCount(2);
 
@@ -94,7 +95,7 @@ test('a fresh retest keeps its baseline’s numbers', async ({ page }) => {
 test('quotes ignore numbers and preserve the practice preference', async ({ page }) => {
   await openApp(page);
   await numbersCommand(page, 'off');
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   const quote = await passageText(page);
   expect(quoteCorpus.some((item) => item.text === quote)).toBe(true);
   await expect(page.locator('#condition-line')).not.toContainText('numbers');
@@ -105,7 +106,7 @@ test('quotes ignore numbers and preserve the practice preference', async ({ page
   await page.locator('#palette-input').fill('numbers');
   await expect(page.locator('#palette-list [role="option"] .opt-label').filter({ hasText: /^numbers$/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(page.locator('#numbers-toggle input').first()).toBeEnabled();
   await expect(page.locator('#numbers-toggle input[value="true"]')).toBeChecked();
   await expect(page.locator('#condition-line')).toContainText('numbers');

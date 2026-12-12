@@ -45,8 +45,8 @@ const weekRuns = (before = [70, 72, 74, 73, 75, 71, 74], after = [76, 78, 77, 79
 const profileOf = (list, extra = {}) => ({ version: 2, preferences: {}, attempts: [], runs: list, loops: [], seenTextIds: list.map((r) => r.textId), bests: {},
   updatedAt: list.at(-1)?.at || NOW.toISOString(), ...extra });
 
-async function openProgress(page, supabase, list = runs, { width = 1280, height = 900, extra = {} } = {}) {
-  await page.clock.install({ time: NOW });
+async function openProgress(page, supabase, list = runs, { width = 1280, height = 900, extra = {}, time = NOW } = {}) {
+  await page.clock.install({ time });
   await page.setViewportSize({ width, height });
   const user = supabase.addUser('views@stilltype.test');
   supabase.profiles.set(user.id, { data: profileOf(list, extra) });
@@ -149,7 +149,33 @@ test('one run so far: the lead shows that run and what a week’s median takes',
   await expect(lead(page).note).toHaveText('A week has a median from 3 runs.');
 });
 
-test('the conditions line is the control: lengths and condition sets change the lead and the lists, and sets never mix', async ({ page, supabase }) => {
+test('the run selector keeps the period beside it and exposes recorded lengths at 320px @compat', async ({ page, supabase }) => {
+  const custom = [10, 40, 50, 100, 125].map((count) => run(4, 50, 98, { count }));
+  await openProgress(page, supabase, [...custom, ...runs], { width: 320, height: 640 });
+  const summary = page.locator('.conditions-disclosure > summary');
+  const period = page.locator('#progress-period');
+  const details = page.locator('#progress-conditions');
+  await expect(summary).toContainText('25 words');
+  await expect(details).toBeHidden();
+  const initial = await period.boundingBox();
+  expect(initial.y).toBe((await summary.boundingBox()).y);
+  await summary.click();
+  await expect(details).toBeVisible();
+  await expect(page.locator('#progress-tests button')).toHaveCount(7);
+  expect(await page.locator('#progress-tests').evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  await page.locator('#progress-variants').selectOption({ label: 'punctuation' });
+  await page.getByRole('button', { name: '25 words', exact: true }).click();
+  await expect(summary).toContainText('punctuation');
+  expect(await period.boundingBox()).toEqual(initial);
+  await page.getByRole('button', { name: '40 words', exact: true }).click();
+  await expect(summary).toContainText('40 words');
+  await expect(page.locator('#progress-variants')).toBeHidden();
+  await summary.click();
+  await expect(details).toBeHidden();
+  expect(await overflow(page)).toBe(0);
+});
+
+test('the run selector: lengths and condition sets change the lead and the lists, and sets never mix', async ({ page, supabase }) => {
   await openProgress(page, supabase);
   const tests = page.getByRole('group', { name: 'Test' });
   const variants = page.getByRole('combobox', { name: 'Conditions', exact: true });
@@ -160,7 +186,7 @@ test('the conditions line is the control: lengths and condition sets change the 
   await expect(tests.getByRole('button', { name: '25 words' })).toHaveAttribute('aria-pressed', 'true');
   await expect(variants.locator('option')).toHaveText(['plain', 'punctuation']);
   await expect(variants.locator('option:checked')).toHaveText('plain');
-  await expect(tests.getByRole('button', { name: '100 words' })).toBeDisabled();
+  await expect(tests.getByRole('button')).toHaveCount(2);
   await expect(tests.getByRole('button', { name: '15 seconds' })).toBeEnabled();
   await expect(lead(page).sentence).toContainText('this week so far');
   await expect(lead(page).sample).toHaveText('median of 3 runs');
@@ -519,6 +545,22 @@ test('the runs table lists the newest runs at these conditions, speed first, wit
   await expect(rows.first().locator('td:first-child data')).toHaveText('350');
 });
 
+test('a month starting in the final calendar column fits its full name', async ({ page, supabase }) => {
+  await openProgress(page, supabase, weekRuns(), { time: new Date(2026, 11, 12, 12) });
+  const label = page.locator('#goal-months > span:last-child');
+  await expect(label).toHaveText('Dec');
+  await expect(label).toBeVisible();
+
+  const remaining = await label.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+
+    return node.closest('.goal-scroll').getBoundingClientRect().right - range.getBoundingClientRect().right;
+  });
+
+  expect(remaining).toBeGreaterThanOrEqual(0);
+});
+
 test('the calendar shows a year of weeks, and its tip names a day’s runs and best by hover and by keyboard, at once', async ({ page, supabase }) => {
   await openProgress(page, supabase, [...weekRuns(), run(0, 84, 95, { mode: 'time', count: null, duration: 15 })]);
   const days = page.locator('#goal-calendar .goal-day');
@@ -597,7 +639,7 @@ test('in cpm the lead, the small chart and the full chart’s point each round t
 });
 
 test('Show all lasts until the period, test or condition set changes', async ({ page, supabase }) => {
-  const many = [...Array.from({ length: 14 }, (_, i) => run(14 - i, 50 + i, 95)), ...Array.from({ length: 12 }, (_, i) => run(14 - i, 40, 99, { punctuation: true })), run(0, 64, 95)];
+  const many = [run(15, 48, 97, { count: 10 }), ...Array.from({ length: 14 }, (_, i) => run(14 - i, 50 + i, 95)), ...Array.from({ length: 12 }, (_, i) => run(14 - i, 40, 99, { punctuation: true })), run(0, 64, 95)];
   await openProgress(page, supabase, many);
   await openProgressDetail(page, 'runs');
   const rows = page.locator('#run-history .run-row');
@@ -619,6 +661,8 @@ test('Show all lasts until the period, test or condition set changes', async ({ 
 
   await showAll.click();
   await expect(rows).toHaveCount(12);
+  await page.getByRole('group', { name: 'Test' }).getByRole('button', { name: '10 words' }).click();
+  await expect(rows).toHaveCount(1);
   await page.getByRole('group', { name: 'Test' }).getByRole('button', { name: '25 words' }).click();
   await expect(rows).toHaveCount(10);
 });
@@ -726,11 +770,14 @@ async function clearElsewhere(page, context, supabase) {
   };
 }
 
+// WebKit on macOS uses Option+Tab to include buttons in keyboard traversal.
+const tabKey = (browserName) => process.platform === 'darwin' && browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+
 for (const [name, holder] of Object.entries(HOLDERS)) {
   for (const where of VIEWS[name] || ['overview']) {
-    test(`a clear in another tab moves focus from ${name} to where it can be seen, on the ${where}`, async ({ page, context, supabase }) => {
+    test(`a clear in another tab moves focus from ${name} to where it can be seen, on the ${where}`, async ({ page, context, supabase, browserName }) => {
       // Two condition sets at 25 words, so the select has a choice to offer.
-      await openProgress(page, supabase, [...weekRuns(), run(1, 60, 95, { punctuation: true })].sort((a, b) => (a.at < b.at ? -1 : 1)),
+      await openProgress(page, supabase, [...weekRuns(), run(2, 70, 95, { count: 10 }), run(1, 60, 95, { punctuation: true })].sort((a, b) => (a.at < b.at ? -1 : 1)),
         { extra: { preferences: { mode: 'words', count: 25, wordList: '1k' } } });
       const clear = await clearElsewhere(page, context, supabase);
 
@@ -740,8 +787,8 @@ for (const [name, holder] of Object.entries(HOLDERS)) {
       const control = await holder(page);
       await control.focus();
       // A keyboard user reaches it with Tab: back past it and on to it again.
-      await page.keyboard.press('Shift+Tab');
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(`Shift+${tabKey(browserName)}`);
+      await page.keyboard.press(tabKey(browserName));
       await expect(control).toBeFocused();
       await clear();
       const landing = page.locator(where === 'runs' ? '#progress-detail-heading' : '#progress-empty-title');
@@ -831,7 +878,7 @@ test('quote sets that differ only by the punctuation setting say so on the condi
   await expect(page.locator('#progress-conditions')).toContainText('any · punctuation setting on · physical keyboard');
 });
 
-test('changing a period, test or condition keeps focus on its control', async ({ page, supabase }) => {
+test('changing a period, test or condition keeps focus on its control', async ({ page, supabase, browserName }) => {
   await openProgress(page, supabase);
 
   const focused = () => page.evaluate(() => {
@@ -848,15 +895,20 @@ test('changing a period, test or condition keeps focus on its control', async ({
   await page.keyboard.press('Enter');
   const variants = page.getByRole('combobox', { name: 'Conditions', exact: true });
   await variants.focus();
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
+
+  if (process.platform === 'darwin') await page.keyboard.type('pu');
+  else {
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+  }
+
   await expect(variants).toBeFocused();
   await expect(variants.locator('option:checked')).toHaveText('punctuation');
   await expect(page.locator('#progress-conditions')).toContainText('25 words · punctuation');
   await page.getByRole('group', { name: 'Test' }).getByRole('button', { name: '15 seconds' }).focus();
   await page.keyboard.press('Space');
   expect(await focused()).toEqual({ text: '15 s', group: 'Test', pressed: 'true' });
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press(`Shift+${tabKey(browserName)}`);
   await page.keyboard.press('Enter');
   expect(await focused()).toEqual({ text: '25 words', group: 'Test', pressed: 'true' });
 });

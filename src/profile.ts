@@ -26,7 +26,7 @@ import { DEFAULT_WORD_LIST, wordListIds } from './words.js';
 import { CODE_LANGUAGES, DEFAULT_CODE_LANGUAGE } from './code-snippets.js';
 import { DEFAULT_WORD_HIGHLIGHT, normalizeWordHighlight } from './word-highlight.js';
 import { DEFAULT_BOOK, bookIds } from './books.js';
-import { APP_FONTS, DEFAULT_FONT, TYPING_FONTS, normalizeFont } from './fonts.js';
+import { APP_FONTS, DEFAULT_FONT, DEFAULT_TYPING_FONT, TYPING_FONTS, normalizeFont } from './fonts.js';
 import { DAILY_GOALS, dayKey, retainTraces, retainHistory, validPracticeDays, runRecord, settleDailyFirsts } from './insights.js';
 import { retainRunCounts } from './run-counts.js';
 import { normalizeLessonProgress } from './lessons.js';
@@ -34,6 +34,7 @@ import { normalizeCompositions } from './compose.js';
 import { withoutConditionSets } from './profile-copy.js';
 import { isCustomId, normalizeCustomThemes } from './custom-themes.js';
 import { DEFAULT_FOCUS, FOCUSES } from './learner.js';
+import { DARK_THEMES, LIGHT_THEMES } from './themes.js';
 
 export const uid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -58,7 +59,7 @@ export const defaultPreferences: Preferences = {
   layout: DEFAULT_LAYOUT,
   fingerMap: false,
   fontSize: '28',
-  typingFont: DEFAULT_FONT,
+  typingFont: DEFAULT_TYPING_FONT,
   appFont: DEFAULT_FONT,
   // Display only, like the text size: never a test condition.
   wordHighlight: DEFAULT_WORD_HIGHLIGHT,
@@ -102,10 +103,6 @@ export const defaultPreferences: Preferences = {
   drillSeconds: DRILL_SECONDS,
   retest: true,
 };
-
-// Each theme by its ground's luminance (src/styles.css): dark grounds sit below 0.05, light above 0.85.
-export const DARK_THEMES = ['dark', 'slate', 'terminal', 'midnight', 'nord'];
-export const LIGHT_THEMES = ['light', 'paper', 'shadcn', 'soft', 'swiss', 'e-ink'];
 
 export const CUSTOM_ORDERS = ['as-written', 'shuffled', 'random'];
 export const MIN_ACCURACY_OPTIONS = [0, 80, 90, 95, 98];
@@ -159,7 +156,7 @@ export function validPreferences(value: HistoricalRecord): PreferencesInUse {
     wordHighlightSlide: value.wordHighlightSlide === true,
     typingMotion: normalizeTypingMotion(value.typingMotion),
     caretGlide: normalizeCaretGlide(value.caretGlide),
-    typingFont: normalizeFont(value.typingFont, TYPING_FONTS),
+    typingFont: normalizeFont(value.typingFont, TYPING_FONTS, DEFAULT_TYPING_FONT),
     appFont: normalizeFont(value.appFont, APP_FONTS),
     tape: value.tape === true,
     navigation: value.navigation === 'side' ? 'side' as const : 'top' as const,

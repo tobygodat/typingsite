@@ -34,8 +34,6 @@ const HOST_TAGS = {
   "side-bar": "div",
   "main-content": "main",
   "live-wpm": "strong",
-  "mode-more": "details",
-  "mode-more-label": "summary",
   "pace-custom": "label",
   "pace-label": "small",
   "pace-note": "small",

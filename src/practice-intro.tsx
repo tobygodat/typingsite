@@ -68,7 +68,7 @@ export function PracticeIntro({ practice }: { practice: PracticeSession }) {
 export function PracticeBest({ practice }: { practice: PracticeSession }) {
   const intro = useSyncExternalStore(practice.intro.subscribe, practice.intro.getSnapshot, practice.intro.getSnapshot);
 
-  return <span id="best" className="personal-best num"><Copy parts={intro.best} /></span>;
+  return <span id="best" className="personal-best num" data-empty={intro.standing.best === null || undefined}><Copy parts={intro.best} /></span>;
 }
 
 export function PracticeEgg({ practice }: { practice: PracticeSession }) {

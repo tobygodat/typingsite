@@ -17,19 +17,23 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['narrow
       expect(await columnOverflow(), 'time').toBeLessThanOrEqual(0);
       await chooseMore(page, 'mode-standard');
       expect(await columnOverflow(), 'standard').toBeLessThanOrEqual(0);
-      await page.locator('#mode-time').click();
+      await chooseMore(page, 'mode-time');
 
       // The dock moves to the bottom and spans the viewport.
       const dock = await page.locator('nav.dock').boundingBox();
       expect(dock.y + dock.height).toBeGreaterThan(viewport.height * 0.8);
       expect(dock.width).toBeGreaterThan(viewport.width * 0.8);
 
-      for (const selector of ['.dock-nav .nav-item', '[data-mode]', '#duration-options button', '#restart-button']) {
+      await page.locator('#mode-more-label').click();
+
+      for (const selector of ['.dock-nav .nav-item', '#mode-more-label', '[data-mode]', '#duration-options button', '#restart-button']) {
         const boxes = await page.locator(selector).evaluateAll((nodes) => nodes.filter((node) => node.offsetParent).map((node) => node.getBoundingClientRect().height));
         expect(boxes.length, selector).toBeGreaterThan(0);
 
         for (const height of boxes) expect(height, selector).toBeGreaterThanOrEqual(44);
       }
+
+      await page.locator('#mode-more-label').click();
 
       // The first-run "Learn to type" link sits inside a sentence and still gives a finger 44px.
       const learnLinks = { Progress: '#progress-empty [data-action="open-lessons"]' };
@@ -206,13 +210,13 @@ for (const [width, height] of [[1280, 800], [390, 844], [320, 568]]) {
       const start = await place();
 
       const modes = [
-        ['words', () => page.locator('#mode-words').click()],
-        ['quote', () => page.locator('#mode-quote').click()],
+        ['words', () => chooseMore(page, 'mode-words')],
+        ['quote', () => chooseMore(page, 'mode-quote')],
         ['code', () => chooseMore(page, 'mode-code')],
         ['standard', () => chooseMore(page, 'mode-standard')],
         ['compose', () => chooseMore(page, 'mode-compose')],
         ['custom text', () => chooseMore(page, 'mode-custom')],
-        ['time', () => page.locator('#mode-time').click()],
+        ['time', () => chooseMore(page, 'mode-time')],
       ];
 
       for (const [mode, choose] of modes) {
@@ -267,7 +271,7 @@ test('Inter and Geist Mono load from this origin', async ({ page }) => {
   await openApp(page);
   const loaded = await page.evaluate(() => [...document.fonts].flatMap((face) => (face.status === 'loaded' ? [face.family.replaceAll('"', '')] : [])));
   expect(loaded).toEqual(expect.arrayContaining(['Inter', 'Geist Mono']));
-  await expect(page.locator('#text-display')).toHaveCSS('font-family', /^"?Inter/);
+  await expect(page.locator('#text-display')).toHaveCSS('font-family', /^"?Geist Mono/);
   expect(fonts.length).toBeGreaterThan(0);
 
   for (const [path, status] of fonts) expect(status, path).toBe(200);

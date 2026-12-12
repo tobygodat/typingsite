@@ -207,7 +207,7 @@ export function GhostResult({ controller }: { controller: ReturnType<typeof crea
     <p id="ghost-result-status">{view.status}</p>
     <div className="ghost-actions">
       <button id="ghost-result-action" className="btn btn-primary" type="button" hidden={view.action === null} onClick={() => controller.action()}>{view.action || 'Send again'}</button>
-      {view.visible && view.rematchId && <ChallengeLink key={view.rematchId} create={controller.link} rematch />}
+      {view.visible && view.rematchId && <ChallengeLink key={view.rematchId} create={controller.link} variant="rematch" />}
     </div>
   </article>;
 }

@@ -1,3 +1,4 @@
+import { DARK_THEMES, LIGHT_THEMES } from './themes.js';
 import { isRecord } from './domain-values.js';
 import { APP_FONTS, TYPING_FONTS } from './fonts.js';
 import { storedSideBarHidden } from './side-bar.js';
@@ -22,8 +23,6 @@ try {
   const user = isRecord(session) && isRecord(session.user) ? session.user.id : undefined;
   const profile = user ? parse(localStorage.getItem('stilltype-profile-v2:' + String(user)) ?? 'null') : null;
   const preferences = isRecord(profile) && isRecord(profile.preferences) ? profile.preferences : undefined;
-  const dark = new Set(['dark', 'slate', 'terminal', 'midnight', 'nord']);
-  const light = new Set(['light', 'paper', 'shadcn', 'soft', 'swiss', 'e-ink']);
   let customs: PaintTheme[] = [];
 
   try {
@@ -41,7 +40,11 @@ try {
   };
 
   const modeOf = (id: unknown) => {
-    if (typeof id === 'string' && (dark.has(id) || light.has(id))) return dark.has(id) ? 'dark' : 'light';
+    if (typeof id !== 'string') return null;
+
+    if (DARK_THEMES.includes(id)) return 'dark';
+
+    if (LIGHT_THEMES.includes(id)) return 'light';
     const ground = custom(id)?.colors.ground;
 
     if (!ground) return null;

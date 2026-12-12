@@ -1,4 +1,4 @@
-// The studio chrome against the fake Supabase: the rank pill's card and who may see it, the inked mode row when the
+// The studio chrome against the fake Supabase: the rank pill's card and who may see it, the inked length row when the
 // app's type changes, and a theme generation dropped mid-request.
 import { test, expect, openApp, chooseWords, chooseSetting, closeSettings, passageText, signInWithEmail } from './fixtures.js';
 
@@ -81,13 +81,12 @@ test('the ink window and its label follow a change of app font without a resize'
   await openApp(page);
   await chooseWords(page, 10);
   await expect(page.locator('html')).toHaveAttribute('data-app-font', 'inter');
-  await expect.poll(() => inkOff(page, '.practice-rail .mode-options')).toBeLessThan(0.5);
+  await expect.poll(() => inkOff(page, '#duration-options')).toBeLessThan(0.5);
 
   await chooseSetting(page, 'app-font', 'source-serif');
   await closeSettings(page);
   await expect(page.locator('html')).toHaveAttribute('data-app-font', 'source-serif');
   await page.evaluate(() => document.fonts.ready);
-  await expect.poll(() => inkOff(page, '.practice-rail .mode-options')).toBeLessThan(0.5);
   await expect.poll(() => inkOff(page, '#duration-options')).toBeLessThan(0.5);
 });
 

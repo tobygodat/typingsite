@@ -17,7 +17,7 @@ async function shot(page, name) {
 // quotes the first choice, and the same quote the one that comes back once repeats are on.
 async function shortGentleQuotes(page) {
   await page.evaluate(() => { Math.random = () => 0.5; });
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await chooseQuoteFilter(page, 'length', 'short');
   await chooseQuoteFilter(page, 'difficulty', 'gentle');
   await expect(page.locator('#input-help')).toHaveText('');
@@ -101,7 +101,7 @@ test('off by default: unseen quotes come first, and an exhausted pool says it is
 
   // Generated text never repeats, so outside quote mode the switch and the command are off limits.
   await page.keyboard.press('Escape');
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await openTestContent(page);
   await expect(page.locator('#repeat-quotes-toggle input').first()).toBeDisabled();
   await page.keyboard.press('Escape');
@@ -113,7 +113,7 @@ test('off by default: unseen quotes come first, and an exhausted pool says it is
 test('custom text is never labelled repeated text, keeps its passage when repeats change and stays out of Progress', async ({ page }) => {
   const text = 'the quick brown fox jumps over the lazy dog';
   await openApp(page);
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await chooseMore(page, 'mode-custom');
   await page.locator('#custom-text').fill(text);
   await page.locator('#custom-use').click();
@@ -196,6 +196,7 @@ test('on: a seen quote can return to chase its score, but never sets a best, a b
   await expect(page.locator('#progress-trend-note')).toContainText('1 repeated-text run not charted.');
   await page.emulateMedia({ colorScheme: 'light' });
   // The conditions, the week line and the trend note sit below the dock, with both runs in view.
+  await page.locator('.conditions-disclosure > summary').click();
   await page.locator('#progress-conditions').evaluate((node) => window.scrollTo(0, node.getBoundingClientRect().top + window.scrollY - 100));
   await shot(page, 'progress-light');
 

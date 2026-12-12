@@ -1,5 +1,5 @@
 // A run's result on Practice is one card: the score with its facts beside it (two to a row on a phone), the
-// speed trace, the words typed, then Run again and the drill. Train (TOB-470) is a queue: the open
+// actions, speed trace and words typed. Train (TOB-470) is a queue: the open
 // step and the next three the learner queues, each with what it costs, the drilled steps folded under them, and the
 // chosen step's detail beside them; a retest's comparison is the newest step drilled.
 import { DEFAULT_POLICY } from '../src/learner.js';
@@ -15,11 +15,9 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
 async function tabIntoTrace(page) {
   await expect(page.locator('#run-again')).toBeFocused();
-  // Run again's focus brought it into view below the score, so the page has scrolled and the trace lies above it.
-  expect(await page.evaluate(() => scrollY), 'focus scrolled the page').toBeGreaterThan(0);
   const inWords = () => page.evaluate(() => !!document.activeElement.closest('#result-words'));
 
-  for (let presses = 0; presses < 6 && !(await inWords()); presses++) await page.keyboard.press('Shift+Tab');
+  for (let presses = 0; presses < 10 && !(await inWords()); presses++) await page.keyboard.press('Tab');
   expect(await inWords(), 'a trace word has focus').toBe(true);
 
   return page.evaluate(() => {
@@ -30,7 +28,7 @@ async function tabIntoTrace(page) {
 }
 
 for (const width of [901, 800]) {
-  test(`at ${width}px a run fits the width as one card, the facts beside the score and the actions last`, async ({ page }) => {
+  test(`at ${width}px a run fits the width as one card, the facts beside the score and the actions before the trace`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await openApp(page);
     await chooseWords(page, 10);
@@ -48,12 +46,13 @@ for (const width of [901, 800]) {
     expect(facts.y).toBeLessThan(wpm.y + wpm.height);
     expect(wpm.y + wpm.height).toBeLessThanOrEqual(trace.y);
     expect(trace.y + trace.height).toBeLessThanOrEqual(words.y);
-    expect(words.y + words.height).toBeLessThanOrEqual(actions.y);
+    expect(wpm.y + wpm.height).toBeLessThanOrEqual(actions.y);
+    expect(actions.y + actions.height).toBeLessThanOrEqual(trace.y);
     expect(actions.y + actions.height).toBeLessThanOrEqual(card.y + card.height);
   });
 }
 
-test('at 1440px the facts share the score\'s row, the trace spans the card and the drill sits in its last row', async ({ page }, testInfo) => {
+test('at 1440px the facts share the score\'s row, the trace spans the card and the drill sits with Run again', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page);
   await chooseWords(page, 10);
@@ -69,15 +68,15 @@ test('at 1440px the facts share the score\'s row, the trace spans the card and t
   expect(trace.width).toBeGreaterThan(card.width * 0.85);
   const words = await box(page, '#result-words');
   const drill = await box(page, '#result-drill');
-  expect(drill.y).toBeGreaterThan(Math.max(trace.y + trace.height, words.y + words.height));
+  expect(drill.y).toBe((await box(page, '#run-again')).y);
+  expect(drill.y + drill.height).toBeLessThan(trace.y);
+  expect(trace.y + trace.height).toBeLessThan(words.y);
   expect(drill.y + drill.height).toBeLessThanOrEqual(card.y + card.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: testInfo.outputPath('train-1440.png'), fullPage: true });
 });
 
-// 600px tall, so Run again's focus scrolls the page and the trace lies above it. The top bar covers the top of
-// the page; the side bar covers none of it.
-test('at 1440px tabbing from Run again back into the trace stops below the dock', async ({ page }) => {
+test('at 1440px tabbing from Run again into the words stops below the dock', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 600 });
   await openApp(page);
   await chooseNavigation(page, 'top');
@@ -92,15 +91,15 @@ test('at 1440px tabbing from Run again back into the trace stops below the dock'
 // Focus goes to the next step only when it fits on screen with the score; otherwise to the result heading,
 // so the score never scrolls away. The restart key works from either.
 test('after a run Run again takes focus when it fits under the score, and the heading does when it can’t', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.setViewportSize({ width: 1280, height: 220 });
   await openApp(page);
   await chooseWords(page, 10);
   await completePassage(page);
   await expect(page.locator('#results-heading')).toBeFocused();
-  // A counted run's heading is visually hidden (a clipped 1px box), so check where it sits rather than what shows.
+  await expect(page.locator('#results-heading')).toBeVisible();
   const heading = await box(page, '#results-heading');
   expect(heading.y).toBeGreaterThanOrEqual(0);
-  expect(heading.y + heading.height).toBeLessThanOrEqual(480);
+  expect(heading.y + heading.height).toBeLessThanOrEqual(220);
   await expect(page.locator('#result-wpm')).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Enter');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'practice');
@@ -119,7 +118,7 @@ test('after a run Run again takes focus when it fits under the score, and the he
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, ...phone });
 
-  test('at 390px Run again takes focus under the score, and on a short phone the heading does; the score stays in view', async ({ page }) => {
+  test('Run again and race actions stay visible with the score on a phone, including short screens', async ({ page }) => {
     await openApp(page);
     await chooseWords(page, 10);
     await completePassage(page);
@@ -131,11 +130,16 @@ test.describe('phone', () => {
 
     await page.setViewportSize({ width: 390, height: 560 });
     await completePassage(page);
-    await expect(page.locator('#results-heading')).toBeFocused();
+    await expect(page.locator('#run-again')).toBeFocused();
     await expect(page.locator('#result-wpm')).toBeInViewport({ ratio: 1 });
+
+    for (const selector of ['#race-best', '.result-actions .challenge-link']) {
+      const action = await box(page, selector);
+      expect(action.y + action.height).toBeLessThan((await box(page, 'nav.dock')).y);
+    }
   });
 
-  test('at 390px the card stacks: score and accuracy, the other facts, speed graph, words, then the drill', async ({ page }, testInfo) => {
+  test('at 390px the card stacks: score and accuracy, the other facts, actions, speed graph and words', async ({ page }, testInfo) => {
     await openApp(page);
     await chooseWords(page, 10);
     await completePassage(page, atPace);
@@ -151,7 +155,8 @@ test.describe('phone', () => {
     expect(wpm.y + wpm.height).toBeLessThan(facts.y);
     expect(facts.y + facts.height).toBeLessThan(graph.y);
     expect(graph.y + graph.height).toBeLessThan(words.y);
-    expect(words.y + words.height).toBeLessThan(drill.y);
+    expect(facts.y + facts.height).toBeLessThan(drill.y);
+    expect(drill.y + drill.height).toBeLessThan(graph.y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: testInfo.outputPath('train-390.png'), fullPage: true });
   });
@@ -211,7 +216,8 @@ test('a new guest’s queue is the general drill alone, and its detail starts a 
   await expect(page.locator('#train-heading')).toHaveClass(/sr-only/);
   await expect(page.locator('#train-current')).toHaveAttribute('aria-current', 'step');
   await expect(page.locator('#train-unit')).toHaveText('General drill');
-  await expect(page.getByRole('list', { name: 'queue' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.locator('.train-queue')).toBeHidden();
+  await expect(page.locator('#train-detail .train-step-unit')).toHaveText('General drill');
   await expect(page.locator('#train-current .q-row')).toHaveAttribute('aria-pressed', 'true');
   // Nothing drilled, nothing costed: no fold, no measures, no plot.
   await expect(page.locator('#train-drilled-toggle')).toHaveCount(0);

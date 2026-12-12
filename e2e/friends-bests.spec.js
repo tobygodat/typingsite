@@ -218,13 +218,13 @@ test('each mutual friend’s best on the picked shape, ranked, with a keyboard p
   await shot(page, testInfo, 'bests-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 11, 13)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(23, 24, 30)');
   await page.waitForTimeout(400);
   await shot(page, testInfo, 'bests-dark');
 
-  // From the keyboard: one step up is the 30-second shape, where Sam's best counts.
+  // A native macOS select opens on ArrowUp. Type the leading digit there to pick 30 seconds.
   await picker.focus();
-  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press(process.platform === 'darwin' ? '3' : 'ArrowUp');
   await expect(picker).toHaveValue(K30);
   await expect(picker).toBeFocused();
   const own30 = fastest(runs, TIME30);
@@ -386,7 +386,7 @@ test.describe('phone', () => {
     await scrollBelow(page, '#board-bests-heading', 24);
     await shot(page, testInfo, 'bests-phone-light');
     await page.emulateMedia({ colorScheme: 'dark' });
-    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 11, 13)');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(23, 24, 30)');
     await page.waitForTimeout(400);
     await shot(page, testInfo, 'bests-phone-dark');
     await scrollBelow(page, '#friends-board-heading', 24);

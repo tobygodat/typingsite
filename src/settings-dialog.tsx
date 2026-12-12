@@ -1,3 +1,4 @@
+import { Icon } from './icon.js';
 import { PaceNote, PaceCustom } from './pace-controls.js';
 import { formatSpeed, unitText } from './units.js';
 import { MIN_WPM_OPTIONS } from './profile.js';
@@ -10,7 +11,7 @@ import { createWallpaper } from './wallpaper.js';
 import type { WallpaperController } from './wallpaper.js';
 import { WallpaperSettings } from './wallpaper-settings.js';
 import { KeybindingEditor } from './keybinding-editor.js';
-import { APP_FONTS, DEFAULT_FONT, TYPING_FONTS, fontName } from './fonts.js';
+import { APP_FONTS, DEFAULT_FONT, DEFAULT_TYPING_FONT, TYPING_FONTS, fontName } from './fonts.js';
 import { wordListIds } from './words.js';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, InputHTMLAttributes, MouseEvent } from 'react';
@@ -85,11 +86,11 @@ export function SettingsDialog({ controller, themeEditor: providedTheme, wallpap
     </header>
     <div className="settings-body">
       <nav className="settings-nav" aria-label="Settings categories">
-        <button type="button" id="settings-appearance-button" data-settings-category="appearance" aria-controls="settings-appearance" aria-current={view.category === 'appearance' ? 'true' : undefined} onClick={() => settings.category('appearance')}>Appearance</button>
-        <button type="button" id="settings-practice-button" data-settings-category="practice" aria-controls="settings-practice" aria-current={view.category === 'practice' ? 'true' : undefined} onClick={() => settings.category('practice')}>Practice</button>
-        <button type="button" id="settings-keyboard-button" data-settings-category="keyboard" aria-controls="settings-keyboard" aria-current={view.category === 'keyboard' ? 'true' : undefined} onClick={() => settings.category('keyboard')}>Keyboard</button>
-        <button type="button" id="settings-sound-button" data-settings-category="sound" aria-controls="settings-sound" aria-current={view.category === 'sound' ? 'true' : undefined} onClick={() => settings.category('sound')}>Sound</button>
-        <button type="button" id="settings-shortcuts-button" data-settings-category="shortcuts" aria-controls="settings-shortcuts" aria-current={view.category === 'shortcuts' ? 'true' : undefined} onClick={() => settings.category('shortcuts')}>Shortcuts</button>
+        <button type="button" id="settings-appearance-button" data-settings-category="appearance" aria-controls="settings-appearance" aria-current={view.category === 'appearance' ? 'true' : undefined} onClick={() => settings.category('appearance')}><Icon name="sun" size={17} />Appearance</button>
+        <button type="button" id="settings-practice-button" data-settings-category="practice" aria-controls="settings-practice" aria-current={view.category === 'practice' ? 'true' : undefined} onClick={() => settings.category('practice')}><Icon name="clock" size={17} />Practice</button>
+        <button type="button" id="settings-keyboard-button" data-settings-category="keyboard" aria-controls="settings-keyboard" aria-current={view.category === 'keyboard' ? 'true' : undefined} onClick={() => settings.category('keyboard')}><Icon name="keyboard" size={17} />Keyboard</button>
+        <button type="button" id="settings-sound-button" data-settings-category="sound" aria-controls="settings-sound" aria-current={view.category === 'sound' ? 'true' : undefined} onClick={() => settings.category('sound')}><Icon name="sound" size={17} />Sound</button>
+        <button type="button" id="settings-shortcuts-button" data-settings-category="shortcuts" aria-controls="settings-shortcuts" aria-current={view.category === 'shortcuts' ? 'true' : undefined} onClick={() => settings.category('shortcuts')}><Icon name="command" size={17} />Shortcuts</button>
       </nav>
       <div className="settings-content">
         <section id="settings-appearance" className="settings-category" aria-labelledby="settings-appearance-button" hidden={view.category !== 'appearance'}>
@@ -152,7 +153,7 @@ export function SettingsDialog({ controller, themeEditor: providedTheme, wallpap
           </div>
           <div className="preference-row">
             <label className="preference-copy" htmlFor="typing-font"><strong>typing font</strong></label>
-            <select id="typing-font" value={view.selected['typing-font'] ?? DEFAULT_FONT} disabled={view.disabled['typing-font']} onChange={(event) => settings.choose('typing-font', event.currentTarget.value)}>
+            <select id="typing-font" value={view.selected['typing-font'] ?? DEFAULT_TYPING_FONT} disabled={view.disabled['typing-font']} onChange={(event) => settings.choose('typing-font', event.currentTarget.value)}>
               {TYPING_FONTS.map((font) => <option key={font} value={font}>{fontName(font)}</option>)}
             </select>
           </div>

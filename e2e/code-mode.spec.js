@@ -105,7 +105,7 @@ test('practising a code target keeps the prose punctuation, numbers and word lis
 
   // Back to prose: code's locked punctuation and numbers never become the person's own settings.
   await openView(page, 'Practice');
-  await page.locator('#mode-time').click();
+  await chooseMore(page, 'mode-time');
   await expect(page.locator('#condition-line')).toContainText('english 5k · 30 s · plain · numbers');
   await expect(page.locator('#punctuation-toggle')).not.toBeChecked();
   await expect(page.locator('#numbers-toggle input[value="true"]')).toBeChecked();

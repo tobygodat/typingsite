@@ -115,7 +115,7 @@ test('Watch replay plays the run the result shows, and a drill whose retest was 
   await openView(page, 'train');
   await expect(page.locator('#watch-replay')).toBeHidden();
   await openView(page, 'practice');
-  await page.locator('#mode-quote').click();
+  await chooseMore(page, 'mode-quote');
   await note();
   await chooseQuoteFilter(page, 'length', 'medium');
   await note();

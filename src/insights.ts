@@ -27,7 +27,6 @@ export type { RunRecord, KeyCounts, PatternCounts } from './profile-types.js';
 import { DEFAULT_LAYOUT, isDefaultLayout, layoutLabel } from './layouts.js';
 import { DEFAULT_CODE_LANGUAGE } from './code-snippets.js';
 import { bookName } from './books.js';
-import { LENGTHS } from './lengths.js';
 import { CORPUS_VERSION, METRIC_VERSION, conditionKey, inputRules, printable, replayAttempt, summarizePatterns, textId } from './typing.js';
 
 export const MAX_RUN_SUMMARIES = 1000;
@@ -477,8 +476,7 @@ export function histogram(values: number[], width: number) {
 // run at that length, most used first. A length is the mode and its size; everything else that
 // enters the key (text, word list, input, correction, corpus, metric) tells its variants apart, and
 // runs are only ever compared within one variant. Word counts first, then times, shortest first,
-// then quotes, the standard test, code, books and anything else. Where someone has run a word count or a
-// time, that mode's preset lengths without runs stay in place with no variants, so the row keeps its shape.
+// then quotes, the standard test, code, books and anything else.
 const SHAPE_ORDER = ['words', 'time', 'quote', 'standard', 'code', 'book'];
 
 export function shapeOf(conditions: Conditions | HistoricalRecord = {}) {
@@ -502,16 +500,6 @@ export function testShapes(inputSources: readonly unknown[]) {
     if (!variants.has(key)) variants.set(key, { key, conditions: source.conditions ?? {}, count: 0, last: 0 });
     Object.assign(entry(variants, key), { count: entry(variants, key).count + 1, last: order });
   });
-
-  for (const mode of Object.keys(LENGTHS)) {
-    if (![...shapes.values()].some((shape) => shape.mode === mode)) continue;
-
-    for (const size of lookup(LENGTHS, mode)?.presets ?? []) {
-      const id = `${mode}:${size}`;
-
-      if (!shapes.has(id)) shapes.set(id, { id, mode, size: String(size), variants: new Map() });
-    }
-  }
 
   const rank = (mode: unknown) => (typeof mode === 'string' && SHAPE_ORDER.includes(mode) ? SHAPE_ORDER.indexOf(mode) : SHAPE_ORDER.length);
 

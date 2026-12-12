@@ -138,21 +138,32 @@ export function createProgressHistory(learning: LearningStore, practiceProgress:
     flushSync(() => learning.progress.runs.publish({ ...previous, rows: listedRuns.map(runRow) }));
   }
 
-  function renderTestPills(shapes: ReturnType<typeof testShapes>) {
+  function renderFilters(shapes: ReturnType<typeof testShapes>) {
     const selected = shapes.find((shape) => shape.variants.some((variant) => variant.key === progressState.key));
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && active.closest('#progress-tests') ? { ...active.dataset } : null;
     const variants = selected?.variants || [];
-    const labels = conditionLabels(variants.map((variant) => variant.conditions));
-    const tests = shapes.map((shape) => ({ id: shape.id, mode: shape.mode, ...shapeLabel(shape), key: shape.variants[0]?.key, selected: shape === selected, disabled: !shape.variants.length }));
-    const previous = learning.progress.filters.view.getSnapshot();
-    flushSync(() => learning.progress.filters.view.publish({ ...previous, tests, variants: variants.map((variant, i) => ({ key: variant.key, label: indexed(labels, i) })), key: progressState.key, period: progressState.period }));
+    const source = variants.find((variant) => variant.key === progressState.key)?.conditions;
+    const siblings = variants.map((variant) => variant.conditions);
+    const labels = conditionLabels(siblings);
+
+    const tests = shapes.map((shape) => ({
+      id: shape.id, ...shapeLabel(shape), selected: shape === selected,
+      key: shape === selected ? progressState.key : indexed(shape.variants, 0).key,
+    }));
+
+    flushSync(() => learning.progress.filters.view.publish({
+      tests, variants: variants.map((variant, i) => ({ key: variant.key, label: indexed(labels, i) })),
+      key: progressState.key, period: progressState.period, conditions: source ? ports.describe(source, siblings) : '',
+    }));
 
     if (focused) {
-      const pill = [...$('progress-tests').querySelectorAll<HTMLButtonElement>(':scope > button')].find((node) => node.dataset.shape === focused.shape && !node.disabled && node.isConnected);
+      const button = [...$('progress-tests').querySelectorAll<HTMLButtonElement>(':scope > button')].find((node) => node.dataset.shape === focused.shape);
 
-      if (pill?.checkVisibility()) pill.focus({ preventScroll: true }); else landProgressFocus();
+      if (button?.checkVisibility()) button.focus({ preventScroll: true }); else landProgressFocus();
     }
+
+    return source;
   }
 
   function runRow(run: ListedRun): RunRowView {
@@ -195,13 +206,9 @@ export function createProgressHistory(learning: LearningStore, practiceProgress:
       progressState.allRuns = false;
     }
 
-    renderTestPills(shapes);
-    const source = variants.find((variant) => variant.key === progressState.key)?.conditions;
+    const source = renderFilters(shapes);
     const key = source ? progressState.key : '';
     const period = progressState.period;
-
-    const siblings = shapes.find((shape) => shape.variants.some((variant) => variant.key === key))?.variants.map((variant) => variant.conditions);
-    flushSync(() => learning.progress.filters.view.publish({ ...learning.progress.filters.view.getSnapshot(), hasSource: Boolean(source), conditions: source ? ports.describe(source, siblings) : '' }));
 
     const week = weekChange({ runs: learning.profile.runs, loops: learning.profile.loops, practiceDays: learning.profile.practiceDays, key, conditions: source || null,
       focus: learning.preferences.trainFocus, goal: learning.preferences.dailyGoal, period, now: date.getTime() });

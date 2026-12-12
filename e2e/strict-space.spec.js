@@ -586,6 +586,6 @@ test('standard keeps its recipe while a strict-space choice waits for ordinary p
   await closeSettings(page);
   expect(await passageText(page)).toBe(standard);
   await expect(page.locator('#condition-line')).not.toContainText('strict space');
-  await page.locator('#mode-words').click();
+  await chooseMore(page, 'mode-words');
   await expect(page.locator('#condition-line')).toContainText('strict space');
 });
