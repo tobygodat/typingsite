@@ -163,6 +163,12 @@ test('the duel readout fits a long name at 320 px and follows a speed unit switc
 
   try {
     await page.setViewportSize({ width: 320, height: 568 });
+    await page.locator('#online-results').scrollIntoViewIfNeeded();
+    const skip = page.locator('.skip-link');
+    await expect(skip).toHaveCSS('clip-path', 'inset(50%)');
+    await skip.focus();
+    await expect(skip).toHaveCSS('clip-path', 'none');
+    await expect(skip).toBeInViewport();
     const duel = page.locator('#online-duel-graph');
     const readout = duel.locator('.graph-readout');
     await expect.poll(() => duel.evaluate((node) => Math.abs(Number(node.querySelector('svg')?.getAttribute('width')) - node.clientWidth))).toBeLessThanOrEqual(1);

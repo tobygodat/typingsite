@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { importsOf } from '../scripts/learner-eval-scope.mjs';
 import { e2eScope } from '../scripts/e2e-scope.mjs';
 
 const present = (...files) => (file) => files.includes(file);
@@ -33,7 +34,7 @@ test('a deleted or renamed-away spec drops out', () => {
 });
 
 test('a path no rule knows, or an e2e helper, runs everything', () => {
-  for (const file of ['tools/oxlint/plugin.js', 'e2e/fixtures.js', 'e2e/fake-supabase.js', 'e2e/sub/README.md', 'scripts/e2e-shards.mjs', 'package-lock.json', '.github/workflows/ci.yml', 'index.html', 'docs', 'src/README.md']) {
+  for (const file of ['tools/oxlint/plugin.js', 'e2e/fixtures.js', 'e2e/fake-supabase.js', 'e2e/sub/README.md', 'scripts/e2e-shards.mjs', 'bun.lock', '.github/workflows/ci.yml', 'index.html', 'docs', 'src/README.md']) {
     assert.equal(e2eScope([file], present(file)).kind, 'all', file);
   }
 });
@@ -46,4 +47,14 @@ test('each spec in the tree runs alone, and each other e2e file runs everything'
   const files = readdirSync(new URL('../e2e/', import.meta.url)).map((file) => `e2e/${file}`);
 
   for (const file of files) assert.equal(e2eScope([file]).kind, file.endsWith('.spec.js') ? 'specs' : 'all', file);
+});
+
+test('no e2e file imports a spec whose changes would run only that spec', () => {
+  const dir = new URL('../e2e/', import.meta.url);
+  const files = readdirSync(dir, { recursive: true }).filter((file) => /\.[cm]?[jt]sx?$/.test(file));
+
+  for (const file of files) {
+    const imports = importsOf(readFileSync(new URL(file, dir), 'utf8'));
+    assert.deepEqual(imports.filter((path) => /\.spec\.js(?:[?#]|$)/.test(path)), [], file);
+  }
 });
