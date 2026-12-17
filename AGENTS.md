@@ -1,5 +1,7 @@
 # Stilltype
 
+Linear: [Stilltype](https://linear.app/tobygodat/project/stilltype-6e4e58731700), team `TOB`. Planned and multi-session work starts from an issue there.
+
 ## Commands
 
 - `bun install --frozen-lockfile`
