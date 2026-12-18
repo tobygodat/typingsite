@@ -34,6 +34,21 @@ async function runPalette(page, label) {
 // The passage's first word, so a test can type it and then its space.
 const firstWord = (text) => text.split(' ')[0];
 
+test('only the first letter gets a subtle cue before practice starts', async ({ page }) => {
+  await openApp(page);
+  const display = page.locator('#text-display');
+  const untyped = await display.evaluate((node) => getComputedStyle(node).color);
+  const letters = display.locator('.char');
+  const cue = await letters.first().evaluate((node) => getComputedStyle(node).color);
+
+  expect(cue).not.toBe(untyped);
+  await expect(letters.nth(1)).toHaveCSS('color', untyped);
+  await typeInto(page, (await passageText(page))[0]);
+  await expect(letters.first()).toHaveClass(/correct/);
+  await expect(letters.first()).not.toHaveCSS('color', cue);
+  await expect(letters.nth(1)).toHaveCSS('color', untyped);
+});
+
 test('nothing is tinted by default, and current tints the word being typed until its space, instantly and without motion', async ({ page }) => {
   await openApp(page);
   // Backspace over a clean word's space is the geometry under test; fluid word flow locks that word.
