@@ -24,11 +24,13 @@ import { isConditions } from './domain-history.js';
 import { createAttempt, replayAttempt } from './typing.js';
 import { raceConditions, raceOptions, racePassage, raceSetupText } from './race-options.js';
 import { onlineRaceTelemetry } from './arena-telemetry.js';
+import { createBotMatchRunner } from './quick-match-bots.js';
+import type { BotMatchRunner } from './quick-match-bots.js';
 import { createTypingFx } from './motion.js';
 import { encodeTrace, standIn, validTrace } from './ghost-race.js';
 import * as multiplayer from './multiplayer.js';
 import { RACE_LEADS, raceOutcome, raceResultText, rematchControls } from './race-result.js';
-import { cardOutcome, ratingResult } from './quick-match.js';
+import { STANDARD, cardOutcome, ratingResult } from './quick-match.js';
 import { peopleRows } from './challenge-people.js';
 
 export type OnlineRaceMode = 'people' | 'add' | 'setup' | 'daily' | 'local';
@@ -55,6 +57,7 @@ export interface OnlineRaceOptions extends Controllers {
   ownBest(): boolean;
   raceOwnBest(): void;
   raceGhost?(id: string): void;
+  botAnchorWpm?(): number;
 }
 
 export interface OnlineRaceSnapshot {
@@ -70,9 +73,20 @@ type SentProgress = Parameters<typeof multiplayer.updateRaceProgress>[2] & { seq
 
 export const UNCOUNTED = 'The race clock ran out before your last keys reached the race, so they weren’t counted.';
 
+export const isBotRoom = (room: RaceRoom | null | undefined) => Boolean(room?.id.startsWith('bot-'));
+
 export function roomStatus(room: RaceRoom, finished: boolean, uncounted = false): string {
   const me = room.players?.find((player) => player.slot === room.selfSlot);
   const opponent = room.players?.find((player) => player.slot !== room.selfSlot);
+
+  if (isBotRoom(room)) {
+    switch (room.status) {
+      case 'countdown': return 'Bot match · unrated · Starting soon.';
+      case 'racing': return finished || me?.finished ? 'Bot match · finishing up…' : 'Bot match · unrated.';
+      case 'finished': return 'Bot match · unrated.';
+      default: return 'Bot match · unrated.';
+    }
+  }
 
   switch (room.status) {
     case 'waiting': return (room.players?.length ?? 0) < 2 ? 'Waiting for your opponent.'
@@ -266,6 +280,8 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
 
   let befriended = false;
   let arenaMode = false;
+  let botRunner: BotMatchRunner | null = null;
+  let lastBotWpm: number | null = null;
 
   // A stranger sees the race name, so the name filled in from the account's email is never sent to one.
   function strangerName() {
@@ -655,6 +671,142 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
     setRunning(false);
   }
 
+  function startBotMatch() {
+    if (disposed || !options) return;
+    options.quick.leave();
+    const left = room && credentials && terminal(room) ? credentials : null;
+
+    if (left) void request((signal) => multiplayer.leaveRace(getSession(), left, signal)).catch(() => {});
+    generation += 1;
+    networkBusy = false;
+    void raceWork.close();
+    raceWork = new AsyncLifetime(work);
+    clearTimeout(pollTimer);
+    credentials = null;
+    resetAttempt();
+
+    const duration = STANDARD.duration || 30;
+    const durationMs = duration * 1000;
+    const passage = racePassage(STANDARD);
+
+    if (!passage) return;
+    const roomId = `bot-${crypto.randomUUID()}`;
+    const anchorWpm = lastBotWpm ?? options.botAnchorWpm?.() ?? 68;
+    const runner = createBotMatchRunner({ seed: roomId, passage: passage.text, durationMs, anchorWpm });
+    botRunner = runner;
+
+    const nowMs = Date.now();
+
+    const mePlayer: RacePlayer = {
+      slot: 1,
+      name: current().name.trim() || strangerName(),
+      ready: true,
+      finished: false,
+      connected: true,
+      rematch: false,
+      left: false,
+      account: false,
+      friend: false,
+      typed: '',
+      progress: 0,
+      elapsed: null,
+      wpm: 0,
+      accuracy: 100,
+      keystrokes: 0,
+      errors: 0,
+      checked: true,
+    };
+
+    const localRoom: RaceRoom = {
+      id: roomId,
+      passage: { id: passage.id, text: passage.text },
+      conditions: { mode: 'time', duration, punctuation: false, numbers: false, wordList: '200', correctionPolicy: 'mandatory', textId: passage.id },
+      players: [mePlayer, ...runner.toRacePlayers(0, 0)],
+      selfSlot: 1,
+      status: 'countdown',
+      duration,
+      startAt: new Date(nowMs + 3000).toISOString(),
+      serverNow: new Date(nowMs).toISOString(),
+      quick: false,
+    };
+
+    paint({ shareLink: '', inviteSent: '', error: '' });
+    room = localRoom;
+    renderHome();
+    applyRoom(localRoom, { entering: true });
+    navigate('compete');
+    show('people');
+  }
+
+  function finishBotMatch(elapsedMs: number) {
+    if (!room || !botRunner || terminal(room)) return;
+    const runner = botRunner;
+    const durationMs = (room.duration || 30) * 1000;
+    const finalElapsed = Math.max(500, Math.min(durationMs, Math.round(elapsedMs)));
+    finishRequested = true;
+
+    if (host) host.input.disabled = true;
+
+    if (document.body.dataset.view === 'compete') setRunning(false);
+
+    const replay = attempt ? replayAttempt(attempt) : null;
+    const textLen = room.passage.text.length || 1;
+    const typed = replay?.typed ?? '';
+    const correctChars = typed.length;
+    const insertions = replay?.insertions ?? 0;
+    const mistakes = replay?.mistakes ?? 0;
+    const myWpm = Math.max(0, Math.round((correctChars / 5) / (finalElapsed / 60000)));
+    const myAccuracy = insertions > 0 ? Math.max(0, Math.min(100, Math.round(((insertions - mistakes) / insertions) * 100))) : 100;
+    const myProgress = Math.max(0, Math.min(100, (correctChars / textLen) * 100));
+
+    if (myWpm >= 15) lastBotWpm = myWpm;
+
+    const existingMe = self();
+
+    const meFinal: RacePlayer = {
+      slot: 1,
+      name: existingMe?.name || 'You',
+      ready: true,
+      finished: true,
+      connected: true,
+      rematch: false,
+      left: false,
+      account: false,
+      friend: false,
+      typed,
+      progress: myProgress,
+      elapsed: finalElapsed,
+      wpm: myWpm,
+      accuracy: myAccuracy,
+      keystrokes: insertions,
+      errors: mistakes,
+      checked: true,
+    };
+
+    const botsFinal = runner.toRacePlayers(durationMs, myProgress).map((bot) => ({ ...bot, finished: true }));
+    const all = [meFinal, ...botsFinal];
+    const bestWpm = Math.max(...all.map((p) => p.wpm ?? 0));
+    const topPlayers = all.filter((p) => (p.wpm ?? 0) === bestWpm);
+
+    const ranked = all.map((p) => ({
+      ...p,
+      outcome: (p.wpm ?? 0) === bestWpm ? (topPlayers.length > 1 ? 'tied' : 'won') : 'lost',
+    }));
+
+    applyRoom({ ...room, status: 'finished', players: ranked });
+
+    // Open Graph, Replay, and Arena tabs immediately against the top bot's real synthesized trace.
+    const topBot = [...botsFinal].sort((a, b) => (b.wpm ?? 0) - (a.wpm ?? 0) || (b.accuracy ?? 0) - (a.accuracy ?? 0))[0];
+    const mineTrace = attempt ? encodeTrace({ ...attempt, endedAt: finalElapsed }) : null;
+    const topSlot = topBot?.slot === 2 || topBot?.slot === 3 || topBot?.slot === 4 ? topBot.slot : 2;
+    const botTrace = topBot ? runner.traceFor(topSlot) : null;
+
+    if (mineTrace && botTrace && topBot) {
+      reviewNote('');
+      options?.review.show({ text: room.passage.text, mine: mineTrace, theirs: botTrace, name: topBot.name || 'Bot', seed: room.id });
+    }
+  }
+
   function enterRoom(result: RaceEntry) {
     // Any other room ends a quick match search; a paired one is where the search led.
     if (!result.room?.quick) options?.quick.leave();
@@ -668,6 +820,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
     void raceWork.close();
     raceWork = new AsyncLifetime(work);
     clearTimeout(pollTimer);
+    botRunner = null;
     resetAttempt();
     credentials = { roomId: result.roomId || result.room.id };
 
@@ -804,7 +957,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
   function notifyChanges(previousStatus: RaceRoom['status'] | undefined, previousOpponent: RacePlayer | null | undefined, entering: boolean) {
     const opponent = opponentOf(room);
 
-    if (!room) return;
+    if (!room || isBotRoom(room)) return;
 
     if (room.status === 'waiting' && opponent?.connected && !previousOpponent?.connected && previousStatus
       && (room.selfSlot === 1 || room.rematchOf)) {
@@ -838,7 +991,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
   }
 
   function renderRoom() {
-    if (!room) return;
+    if (!room || isBotRoom(room)) return;
     const result = room.quick ? ratingResult(room.rating, opponentOf(room)?.name) : null;
     const carded = Boolean(result && result.kind !== 'unrated');
 
@@ -883,8 +1036,30 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
       say('The race has started. Type the passage.');
     }
 
+    if (botRunner && room.status === 'racing' && delta >= 0 && !finishRequested) {
+      const replay = attempt ? replayAttempt(attempt) : null;
+      const textLen = room.passage.text.length || 1;
+      const typed = replay?.typed ?? '';
+      const insertions = replay?.insertions ?? 0;
+      const mistakes = replay?.mistakes ?? 0;
+      const myProgress = Math.max(0, Math.min(100, (typed.length / textLen) * 100));
+      const myWpm = delta >= 400 ? Math.max(0, Math.round((typed.length / 5) / (delta / 60000))) : 0;
+      const myAccuracy = insertions > 0 ? Math.max(0, Math.min(100, Math.round(((insertions - mistakes) / insertions) * 100))) : 100;
+      const meUpdated: RacePlayer = { ...(me ?? { slot: 1, name: 'You', ready: true, connected: true }), progress: myProgress, wpm: myWpm, accuracy: myAccuracy, keystrokes: insertions, errors: mistakes, typed };
+      const bots = botRunner.toRacePlayers(delta, myProgress);
+      room = { ...room, players: [meUpdated, ...bots] };
+      paint();
+    }
+
     if (delta >= 0 && remaining === 0 && !finishRequested && attempt && !pending) {
       attempt.endedAt = (room.duration || 60) * 1000;
+
+      if (botRunner) {
+        finishBotMatch((room.duration || 30) * 1000);
+
+        return;
+      }
+
       dirty = true;
       endOnTime();
       poll();
@@ -1131,6 +1306,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
     void raceWork.close();
     raceWork = new AsyncLifetime(work);
     clearTimeout(pollTimer);
+    botRunner = null;
     credentials = null;
     room = null;
     showResult('');
@@ -1168,6 +1344,14 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
       },
       finish() {
         if (!attempt || startPerf === null) return;
+
+        if (botRunner) {
+          attempt.endedAt = Math.max(0, performance.now() - startPerf);
+          finishBotMatch(attempt.endedAt);
+
+          return;
+        }
+
         finishRequested = true;
         attempt.endedAt = Math.max(0, performance.now() - startPerf);
         attached.input.disabled = true;
@@ -1239,7 +1423,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
     const { quick, people } = options;
     quick.configure({ getSession, signIn: options.signIn, racerName: strangerName, enterRoom: (entry) => {
       enterRoom(entry);
-    }, busyElsewhere: () => busy || live(), ownBest: () => Boolean(options?.ownBest()), raceOwnBest: () => options?.raceOwnBest() });
+    }, busyElsewhere: () => busy || live(), ownBest: () => Boolean(options?.ownBest()), raceOwnBest: () => options?.raceOwnBest(), raceBots: startBotMatch });
     people.configure((action, target) => {
       if (action === 'link') raceLink();
       else if (target !== null) {
@@ -1385,6 +1569,12 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
     },
     close() { void perform(leave); },
     rematch() {
+      if (isBotRoom(room)) {
+        startBotMatch();
+
+        return;
+      }
+
       const me = self(); const opponent = opponentOf(room);
 
       if (!me || !opponent || !credentials || rematchControls(me, opponent).mine === 'inactive') return;
@@ -1403,7 +1593,13 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
       arenaMode = enabled;
       paint();
     },
-    readArenaTelemetry() { return onlineRaceTelemetry(room, attempt, startPerf, performance.now()); },
+    readArenaTelemetry() {
+      const botLive = botRunner && startPerf !== null && room?.status !== 'waiting'
+        ? botRunner.liveMetrics(Math.max(0, performance.now() - startPerf))
+        : undefined;
+
+      return onlineRaceTelemetry(room, attempt, startPerf, performance.now(), botLive);
+    },
     updateGlide(element: HTMLElement) { options?.updateGlide?.(element); },
     openBoard() { navigate('compete');
 

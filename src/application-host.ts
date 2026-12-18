@@ -79,6 +79,7 @@ import { forgetRace, listRaceInvites } from './multiplayer.js';
 import { DUEL_PREFIX, ghostLink, readGhostLink } from './ghost-link.js';
 import { challengePayload, listChallenges } from './ghost-race.js';
 import { ghostPointsMetrics, rollingAttemptMetrics } from './arena-telemetry.js';
+import { estimateBotAnchorWpm } from './quick-match-bots.js';
 import type { ArenaTelemetry } from './arena-sim.js';
 import { FOCUSES } from './learner.js';
 import { CORRECTION_LABELS, correctionLabel, dayKey, recordPracticeTime, comparableKind, evidenceRun, missedAndSlowWords, practiceTextConditions, recentAverage, recurringMissedWords, trendRun } from './insights.js';
@@ -2852,6 +2853,18 @@ export async function attachApplication({ practice, learning, palette, settings:
     ownBest: () => Boolean(ownBestRun()),
     raceOwnBest: startOwnGhost,
     raceGhost: startGhostRace,
+    botAnchorWpm() {
+      const recentWpms: number[] = [];
+
+      for (let i = learning.profile.runs.length - 1; i >= 0 && recentWpms.length < 8; i -= 1) {
+        const score = learning.profile.runs[i]?.score;
+        const wpm = isRecord(score) ? score.wpm : null;
+
+        if (typeof wpm === 'number' && Number.isFinite(wpm) && wpm >= 15) recentWpms.push(wpm);
+      }
+
+      return estimateBotAnchorWpm({ recentWpms, rating: challenge.quick.view.getSnapshot().mine?.rating ?? null });
+    },
 
     practice: () => ({ mode: learning.preferences.mode, duration: learning.preferences.duration, count: learning.preferences.count, punctuation: Boolean(learning.preferences.punctuation),
       numbers: learning.preferences.numbers, wordList: learning.preferences.wordList, quoteLength: learning.preferences.quoteLength, difficulty: learning.preferences.difficulty, adaptive: learning.preferences.adaptive,

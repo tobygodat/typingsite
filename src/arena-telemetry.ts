@@ -2,6 +2,7 @@ import { replayAttempt } from './typing.js';
 import type { Attempt, AttemptEvent } from './typing.js';
 import type { RaceRoom } from './multiplayer.js';
 import type { ArenaFighterInput, ArenaPhase, ArenaTelemetry, FighterSlot } from './arena-sim.js';
+import type { BotLiveMetrics } from './quick-match-bots.js';
 
 const ROLLING_WINDOW_MS = 3500;
 
@@ -105,6 +106,7 @@ export function onlineRaceTelemetry(
   attempt: Attempt | null,
   startPerf: number | null,
   now: number,
+  botLive?: readonly BotLiveMetrics[],
 ): ArenaTelemetry {
   if (!room) return { phase: 'waiting', elapsedMs: 0, fighters: [] };
 
@@ -148,6 +150,7 @@ export function onlineRaceTelemetry(
     }
 
     const useLocal = isSelf && localMetrics !== null && !player.finished;
+    const bot = !isSelf ? botLive?.find((entry) => entry.slot === slot) : undefined;
     fighters.push({
       id: `slot-${slot}`,
       slot,
@@ -157,10 +160,10 @@ export function onlineRaceTelemetry(
       ready: Boolean(player.ready),
       finished: Boolean(player.finished),
       left: Boolean(player.left),
-      progress: useLocal ? Math.max(localMetrics.progress, player.progress ?? 0) : (player.progress ?? 0),
-      wpm: useLocal ? localMetrics.wpm : (player.wpm ?? 0),
-      accuracy: useLocal ? localMetrics.accuracy : (player.accuracy ?? 100),
-      errorPulse: useLocal ? localMetrics.mistakes : 0,
+      progress: useLocal ? Math.max(localMetrics.progress, player.progress ?? 0) : (bot?.progress ?? player.progress ?? 0),
+      wpm: useLocal ? localMetrics.wpm : (bot?.rollingWpm ?? player.wpm ?? 0),
+      accuracy: useLocal ? localMetrics.accuracy : (bot?.accuracy ?? player.accuracy ?? 100),
+      errorPulse: useLocal ? localMetrics.mistakes : (bot?.errors ?? player.errors ?? 0),
     });
   }
 
