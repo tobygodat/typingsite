@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import { createStore } from './store.js';
+import { createStore, isBatchingStores } from './store.js';
 import { DEFAULT_KEYBINDINGS } from './keybindings.js';
 import type { Keybindings } from './keybindings.js';
 import { SIDE_BAR_MEDIA } from './side-bar.js';
@@ -18,22 +18,29 @@ export function createNavigation() {
 
   let ports: NavigationPorts | null = null;
 
+  const syncPublish = (patch: Partial<NavigationView>) => {
+    const run = () => view.publish({ ...view.getSnapshot(), ...patch });
+
+    if (isBatchingStores()) run();
+    else flushSync(run);
+  };
+
   return {
     view,
     configure(next: NavigationPorts) { ports = next; },
     show(screen: AppView) {
       if (view.getSnapshot().screen === screen && document.body.dataset.view === screen) return;
       document.body.dataset.view = screen;
-      flushSync(() => view.publish({ ...view.getSnapshot(), screen }));
+      syncPublish({ screen });
     },
-    bindings(keys: Keybindings) { flushSync(() => view.publish({ ...view.getSnapshot(), keys })); },
+    bindings(keys: Keybindings) { syncPublish({ keys }); },
     // The preference, as html[data-navigation]. CSS decides the layout from it and the width: a top bar by default, a
     // side bar from 960px when it is 'side', and a bottom bar on phones. Returns whether it changed.
     placement(placement: NavigationPlacement) {
       document.documentElement.dataset.navigation = placement;
 
       if (view.getSnapshot().placement === placement) return false;
-      flushSync(() => view.publish({ ...view.getSnapshot(), placement }));
+      syncPublish({ placement });
 
       return true;
     },
@@ -42,14 +49,14 @@ export function createNavigation() {
       document.documentElement.dataset.sideBar = sideHidden ? 'hidden' : 'shown';
 
       if (view.getSnapshot().sideHidden === sideHidden) return;
-      flushSync(() => view.publish({ ...view.getSnapshot(), sideHidden }));
+      syncPublish({ sideHidden });
     },
     // Whether the window is wide enough for the side bar. Only the footer reads it, to sit where the layout shows it so
     // the tab order follows the eye; CSS owns the rest of the layout.
     wide(wide: boolean) {
-      if (view.getSnapshot().wide !== wide) flushSync(() => view.publish({ ...view.getSnapshot(), wide }));
+      if (view.getSnapshot().wide !== wide) syncPublish({ wide });
     },
-    platform(mac: boolean) { flushSync(() => view.publish({ ...view.getSnapshot(), mac })); },
+    platform(mac: boolean) { syncPublish({ mac }); },
     go(screen: AppView) { ports?.go(screen, true); },
     skip() { ports?.skip(); },
     restart() { ports?.restart(); },

@@ -27,13 +27,13 @@ export function createPracticeRun(practice: PracticeSession, learning: LearningS
 
   function stopClock() { clearInterval(ticker); ticker = 0; }
 
-  function position(replay: Replay, elapsedMs: number) {
+  function position(replay: Pick<Replay, 'typed'>, elapsedMs: number, submitted?: boolean) {
     const attempt = practice.attempt;
 
     if (!attempt) throw new Error('No practice attempt');
-    const submitted = attempt.events.some((event) => event.type === 'submit');
+    const isSubmitted = submitted ?? attempt.events.some((event) => event.type === 'submit');
 
-    return { elapsedMs, durationMs: ports?.durationMs() ?? null, finished: submitted || passageComplete(attempt, replay.typed) };
+    return { elapsedMs, durationMs: ports?.durationMs() ?? null, finished: isSubmitted || passageComplete(attempt, replay.typed) };
   }
 
   return {
@@ -59,9 +59,18 @@ export function createPracticeRun(practice: PracticeSession, learning: LearningS
       const attempt = practice.attempt;
 
       if (!attempt || attempt.status !== 'running') return null;
-      markEndFailure(attempt);
-      const clean = !attempt.interrupted && !attempt.unsupportedInput;
       const final = completeAttempt(attempt, { endedAt });
+
+      if (!attempt.interrupted) {
+        const failed = failureAtEnd(attempt.conditions.correctionPolicy, attempt.text, final.summary.typed);
+
+        if (failed) {
+          attempt.interrupted = true;
+          attempt.failed = failed;
+        }
+      }
+
+      const clean = !attempt.interrupted && !attempt.unsupportedInput;
       const stopped = clean ? stop || minimumStop(attempt.minimums ?? null, final.summary, position(final.summary, endedAt)) : null;
       const valid = clean && !stopped;
       const completed: SealedRun = { ...final, status: valid ? 'complete' : 'interrupted' };

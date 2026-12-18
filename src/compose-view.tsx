@@ -14,7 +14,7 @@ interface ComposeOptions {
   save(record: CompositionRecord): boolean;
   signedIn(): boolean;
   uid(): string;
-  playKeySound(outcome: KeyOutcome): void;
+  playKeySound(outcome: KeyOutcome, key?: string): void;
 }
 
 interface ComposeResult { heading: string; summary: CompositionSummary; wpm: number | null; backspaceRate: number | null; status: string }
@@ -151,7 +151,7 @@ export function createCompose() {
     if (startedAt === null) return;
     keys.push({ type: kind, at: now() - startedAt });
     typed = field().value;
-    options.playKeySound(kind === 'delete' ? KEY_OUTCOME.delete : KEY_OUTCOME.correct);
+    options.playKeySound(kind === 'delete' ? KEY_OUTCOME.delete : KEY_OUTCOME.correct, data?.at(-1));
   }
 
   function resultHeading(summary: CompositionSummary, endedBy: EndedBy, counted: boolean) {

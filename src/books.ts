@@ -9,20 +9,7 @@ export interface BookPage { id: string; book: unknown; text: string; page: numbe
 import { BOOK_TEXTS } from './book-texts.js';
 import { textId } from './typing.js';
 
-// Part of every book page's conditions, so bests and trends never mix two different sets of pages.
-// Bump it if the text or the pagination changes.
-export const BOOK_VERSION = 'gutenberg-en-v1';
-export const DEFAULT_BOOK = 'alice';
-
-export const BOOKS = [
-  { id: 'alice', name: 'alice in wonderland' },
-  { id: 'pride', name: 'pride and prejudice' },
-  { id: 'sherlock', name: 'sherlock holmes' },
-  { id: 'frankenstein', name: 'frankenstein' },
-];
-
-export const bookIds = BOOKS.map((book) => book.id);
-export const bookName = (id: unknown) => BOOKS.find((book) => book.id === id)?.name || 'book';
+export { BOOKS, BOOK_VERSION, DEFAULT_BOOK, bookIds, bookName } from './passage-options.js';
 
 // A page is about one passage: roughly 55 words, never more than 80.
 export const PAGE_WORDS = { min: 30, target: 55, max: 80 };

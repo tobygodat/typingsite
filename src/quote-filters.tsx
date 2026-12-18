@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { QUOTE_LENGTHS, QUOTE_DIFFICULTIES } from './typing.js';
-import { BOOKS, bookIds } from './books.js';
+import { BOOKS, bookIds } from './passage-options.js';
 import { createStore } from './store.js';
 
 type FilterKey = 'quoteLength' | 'difficulty' | 'book';

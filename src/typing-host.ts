@@ -9,10 +9,13 @@ interface TypingInputEvent {
   inputType: string;
   data: string | null;
   isComposing: boolean;
+  isTrusted?: boolean;
+  defaultPrevented?: boolean;
   preventDefault(): void;
 }
 
 interface Composition<A> {
+  input: HTMLTextAreaElement;
   type: InputSurface;
   attempt: A | null;
   refused: boolean;
@@ -28,6 +31,7 @@ interface Composition<A> {
 }
 
 interface AccentPair<A> {
+  input: HTMLTextAreaElement;
   type: InputSurface;
   attempt: A | null;
   key: string | null;
@@ -53,6 +57,7 @@ export interface TypingPort<A> {
   typed(type: InputSurface): string;
   accepting(type: InputSurface, at?: number): boolean;
   inTime(type: InputSurface, at: number): boolean;
+  typeKey(key: string, type: InputSurface, at?: number): void;
   typeKeys(keys: string[], type: InputSurface, at?: number): void;
   deleteKey(type: InputSurface): void;
   deleteWord(type: InputSurface): void;
@@ -63,10 +68,21 @@ export interface TypingPort<A> {
   finishIfTimeUp(): void;
 }
 
+// Keys pressed while composing that don't end it: the accent key itself (Safari sends its keydown after
+// the mark shows) and modifiers held for the next letter.
+const COMPOSING_KEYS = new Set(['Dead', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'Fn']);
+
+// Keys whose auto-repeat is a held accent key: Dead, and Process, which Chromium on Linux sends for every
+// key its input method takes (the accent key among them), with the repeat flag kept.
+const ACCENT_REPEAT_KEYS = new Set(['Dead', 'Process']);
+
+const BLOCKED_NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+
 export function createTypingHost<A>(port: TypingPort<A>) {
   const now = () => performance.now();
   const inputAttempt = port.attempt;
   const acceptingInput = port.accepting;
+  const typeKey = port.typeKey;
   const typeKeys = port.typeKeys;
   const refuseComposition = port.refuseComposition;
   const refusePaste = port.refusePaste;
@@ -75,6 +91,7 @@ export function createTypingHost<A>(port: TypingPort<A>) {
   let lostComposition: Composition<A> | null = null;
   let heldDeadKey: { mark: string | null } | null = null;
   let accentPair: AccentPair<A> | null = null;
+  let nativeTailSync: HTMLTextAreaElement | null = null;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const leases = new Map<HTMLTextAreaElement, AbortController>();
 
@@ -83,20 +100,48 @@ export function createTypingHost<A>(port: TypingPort<A>) {
     timers.add(timer);
   }
 
+  // A focused textarea synchronously lays out its editor on a value assignment.
+  // Let the native edit through only when it will produce exactly the scored text.
+  function syncField(input: HTMLTextAreaElement, type: InputSurface, edit?: TypingInputEvent, previousValue?: string, previousEnd?: boolean) {
+    const typed = port.typed(type);
+    const value = previousValue ?? input.value;
+    const end = previousEnd ?? (input.selectionStart === value.length && input.selectionEnd === value.length);
+
+    if (edit?.isTrusted && !edit.defaultPrevented && end && !input.disabled && input === document.activeElement) {
+      if (edit.inputType === 'insertText' && edit.data && edit.data.length === 1) {
+        const code = edit.data.charCodeAt(0);
+
+        if (code >= 32 && code <= 126 && typed === value + edit.data) {
+          nativeTailSync = input;
+
+          return;
+        }
+      }
+
+      if (edit.inputType === 'deleteContentBackward' && value.length > 0) {
+        const lastCode = value.charCodeAt(value.length - 1);
+
+        if (lastCode >= 32 && lastCode <= 126 && typed === value.slice(0, -1)) {
+          nativeTailSync = input;
+
+          return;
+        }
+      }
+    }
+
+    nativeTailSync = null;
+    edit?.preventDefault();
+
+    if (input.value !== typed) input.value = typed;
+    else if (!end) input.setSelectionRange(typed.length, typed.length);
+  }
+
 // What a composition committed, scored once the key that ended it is known. A mark pending when focus
 // leaves is dropped, and browsers commit it on the way out: Chrome and Firefox send that key (Tab)
 // before compositionend, Safari after it, and Chrome on macOS commits as a click begins, a task before
 // focus moves. So a commit no key came before waits for one, or for the blur. The next key, input or
 // composition on the field scores it first, so keys keep their order.
 const COMMIT_KEY_WAIT_MS = 100;
-
-// Keys pressed while composing that don't end it: the accent key itself (Safari sends its keydown after
-// the mark shows) and modifiers held for the next letter.
-const COMPOSING_KEYS = new Set(['Dead', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'Fn']);
-
-// Keys whose auto-repeat is a held accent key: Dead, and Process, which Chromium on Linux sends for every
-// key its input method takes (the accent key among them), with the repeat flag kept.
-const ACCENT_REPEAT_KEYS = new Set(['Dead', 'Process']);
 
 function scoreCommit(type: InputSurface) {
   const session = composition?.type === type && composition.commit !== null ? composition : null;
@@ -115,7 +160,10 @@ function scoreCommit(type: InputSurface) {
   if (session.repeated) port.showRepeat(type);
   else if (session.replaces !== null) { if (session.commit !== session.replaces) refuseComposition(type); }
   else if (keys === null || (keys.length && !accentComposition({ key: session.key, preview: session.mark }))) refuseComposition(type);
-  else typeKeys(keys, type, session.at);
+  else {
+    typeKeys(keys, type, session.at);
+    syncField(session.input, type);
+  }
 
   // The clock may have run out while the commit waited: the run ends now, at its limit.
   if (type === 'primary') finishIfTimeUp();
@@ -132,7 +180,7 @@ function endComposition(session: Composition<A>, commit: string | null, type: In
 
   const current = inputAttempt(type);
 
-  if (current) input.value = port.typed(type);
+  if (current) syncField(input, type);
 }
 
 // Stops following a composition before its compositionend. An accent key's pending mark is just dropped;
@@ -153,7 +201,10 @@ function scoreAccentPair(type: InputSurface, keys: string[] | null = null) {
   if (!pair) return;
   accentPair = null;
 
-  if (pair.attempt === inputAttempt(type)) typeKeys(keys ?? (pair.mark === null ? [] : [pair.mark]), type, pair.at);
+  if (pair.attempt === inputAttempt(type)) {
+    typeKeys(keys ?? (pair.mark === null ? [] : [pair.mark]), type, pair.at);
+    syncField(pair.input, type);
+  }
 
   if (type === 'primary') finishIfTimeUp();
 }
@@ -167,20 +218,43 @@ function backspaceInEmptyField(event: KeyboardEvent, type: InputSurface, input: 
 }
 
 function beforeTypingInput(event: TypingInputEvent, type: InputSurface, input: HTMLTextAreaElement) {
-  const compositionInput = event.inputType?.includes('Composition');
+  const inputType = event.inputType;
+  const data = event.data;
 
-  // Safari can insert a commit's text after compositionend; that is the commit itself, not a next key.
-  if (!compositionInput) scoreCommit(type);
+  // Fast path: plain single-character keystroke with no active composition or dead-key state.
+  if (inputType === 'insertText' && !event.isComposing && !composition && !accentPair && !lostComposition && !heldDeadKey
+    && data !== null && data.length === 1) {
+    if (!acceptingInput(type)) {
+      event.preventDefault();
 
-  // Windows: the input of the key a typed mark waits for is scored with it; anything else scores the mark first.
-  if (accentPair?.type === type && accentPair.mark !== null && event.inputType === 'insertText' && event.data !== null && event.data === accentPair.key) {
-    event.preventDefault();
-    scoreAccentPair(type, [accentPair.mark, event.data]);
+      return;
+    }
+
+    const code = data.charCodeAt(0);
+
+    if (code === 10 || code === 13) return;
+    const value = input.value;
+    const end = input.selectionStart === value.length && input.selectionEnd === value.length;
+    typeKey(data, type);
+    syncField(input, type, event, value, end);
 
     return;
   }
 
-  scoreAccentPair(type);
+  const compositionInput = inputType?.includes('Composition');
+
+  // Safari can insert a commit's text after compositionend; that is the commit itself, not a next key.
+  if (!compositionInput && composition) scoreCommit(type);
+
+  // Windows: the input of the key a typed mark waits for is scored with it; anything else scores the mark first.
+  if (accentPair?.type === type && accentPair.mark !== null && inputType === 'insertText' && data !== null && data === accentPair.key) {
+    event.preventDefault();
+    scoreAccentPair(type, [accentPair.mark, data]);
+
+    return;
+  }
+
+  if (accentPair) scoreAccentPair(type);
 
   if (!acceptingInput(type)) {
     event.preventDefault();
@@ -188,7 +262,7 @@ function beforeTypingInput(event: TypingInputEvent, type: InputSurface, input: H
     return;
   }
 
-  if (event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop') {
+  if (inputType === 'insertFromPaste' || inputType === 'insertFromDrop') {
     event.preventDefault();
     refusePaste(type);
 
@@ -199,27 +273,29 @@ function beforeTypingInput(event: TypingInputEvent, type: InputSurface, input: H
   // (the field changed under it, or the browser dropped the event): let this key through, unless the
   // composition was an input method's (its commit, below).
   if (composition?.type === type && !event.isComposing && !compositionInput
-    && (event.inputType === 'insertText' || event.inputType?.startsWith('delete'))) forgetComposition(type);
+    && (inputType === 'insertText' || inputType?.startsWith('delete'))) forgetComposition(type);
 
   // Composition text is scored once, after compositionend; until then the field is the browser's.
   if (compositionInput || event.isComposing || composition?.type === type) return;
 
-  if (event.inputType?.startsWith('delete')) {
-    event.preventDefault();
+  if (inputType?.startsWith('delete')) {
+    const value = input.value;
+    const end = input.selectionStart === value.length && input.selectionEnd === value.length;
 
-    if (event.inputType === 'deleteWordBackward') port.deleteWord(type);
+    if (inputType === 'deleteWordBackward') port.deleteWord(type);
     else port.deleteKey(type);
+    syncField(input, type, event, value, end);
 
     return;
   }
 
-  if (event.inputType === 'insertLineBreak') {
+  if (inputType === 'insertLineBreak') {
     event.preventDefault();
 
     return;
   }
 
-  if (event.inputType !== 'insertText' || !event.data || /[\r\n]/u.test(event.data)) return;
+  if (inputType !== 'insertText' || !data || (data.length === 1 ? data === '\n' || data === '\r' : /[\r\n]/u.test(data))) return;
   event.preventDefault();
   // The first text after an input method's composition that ended unseen is what it committed (Pinyin's
   // 你 after n), scored as that commit: refused, as after compositionend, and never typed as a key.
@@ -229,16 +305,17 @@ function beforeTypingInput(event: TypingInputEvent, type: InputSurface, input: H
     lostComposition = null;
 
     if (lost.attempt === inputAttempt(type)) {
-      endComposition(lost, event.data, type, input);
+      endComposition(lost, data, type, input);
 
       return;
     }
   }
 
   // One key, or an accent mark and the letter it couldn't combine with (Windows sends both).
-  const keys = [...event.data].length === 1 ? [event.data] : composedKeys(event.data);
+  const single = data.length === 1;
+  const keys = single ? null : [...data].length === 1 ? [data] : composedKeys(data);
 
-  if (!keys) {
+  if (!single && !keys) {
     if (type === 'online') return;
     port.unsupported(type);
 
@@ -250,7 +327,7 @@ function beforeTypingInput(event: TypingInputEvent, type: InputSurface, input: H
 
   // Windows: a held accent key's repeats arrive as plain text (^^), and so does the next key's commit of a
   // mark they left pending (â, ^h, or ^ then h): all that key types, unless it types just itself.
-  if (heldDeadKey || (pair?.repeated && (pair.key === null || event.data !== pair.key))) {
+  if (heldDeadKey || (pair?.repeated && (pair.key === null || data !== pair.key))) {
     if (pair?.repeated) pair.key = null;
     port.showRepeat(type);
 
@@ -259,14 +336,20 @@ function beforeTypingInput(event: TypingInputEvent, type: InputSurface, input: H
 
   accentPair = null;
 
-  if (pair && keys.length === 1 && keys[0] !== pair.key && deadMark(keys[0] ?? '') && pair.attempt === inputAttempt(type)) {
-    accentPair = Object.assign(pair, { mark: keys[0] ?? null, at: now() });
-    schedule(() => { if (accentPair === pair) scoreAccentPair(type); }, COMMIT_KEY_WAIT_MS);
+  if (pair && (single || keys?.length === 1)) {
+    const first = single ? data : keys?.[0] ?? '';
 
-    return;
+    if (first !== pair.key && deadMark(first) && pair.attempt === inputAttempt(type)) {
+      accentPair = Object.assign(pair, { mark: first || null, at: now() });
+      schedule(() => { if (accentPair === pair) scoreAccentPair(type); }, COMMIT_KEY_WAIT_MS);
+
+      return;
+    }
   }
 
-  typeKeys(keys, type);
+  if (single) typeKey(data, type);
+  else if (keys) typeKeys(keys, type);
+  syncField(input, type);
 }
 
 // An accent key's composition is typed characters, scored after compositionend. Any other composition
@@ -284,19 +367,20 @@ function wireComposition(input: HTMLTextAreaElement, type: InputSurface, signal:
     composition = null;
     const current = inputAttempt(type);
 
-    if (current) input.value = port.typed(type);
+    if (current) syncField(input, type);
   };
 
   input.addEventListener('keydown', (event) => {
+    const key = event.key;
     const session = composition?.type === type ? composition : null;
-    const repeat = event.repeat && ACCENT_REPEAT_KEYS.has(event.key);
+    const repeat = event.repeat && ACCENT_REPEAT_KEYS.has(key);
 
     if (session?.commit === null) {
       // Chrome (keyCode 229 on macOS) and Firefox send the key that will end the composition first.
-      if (!COMPOSING_KEYS.has(event.key)) Object.assign(session, { keyed: true, leaving: event.key === 'Tab' });
+      if (!COMPOSING_KEYS.has(key)) Object.assign(session, { keyed: true, leaving: key === 'Tab' });
 
       // Safari sends the accent key's own keydown after its mark shows.
-      if (event.key === 'Dead') session.key = 'Dead';
+      if (key === 'Dead') session.key = 'Dead';
 
       // A held accent key's repeat adds its mark to this composition, or (Safari) is the key that opened it.
       if (repeat) Object.assign(session, { repeated: true, heldMark: null });
@@ -304,25 +388,30 @@ function wireComposition(input: HTMLTextAreaElement, type: InputSurface, signal:
       // Safari sends the key that ended a composition after compositionend.
       if (repeat && !session.keyed) session.repeated = true;
 
-      if (event.key === 'Tab') drop();
+      if (key === 'Tab') drop();
     }
 
-    scoreCommit(type);
-    scoreAccentPair(type);
+    if (composition) scoreCommit(type);
+
+    if (accentPair) scoreAccentPair(type);
     heldDeadKey = repeat ? { mark: session?.mark ?? heldDeadKey?.mark ?? null } : null;
-    lastKey = event.key;
-    // Windows: the key after an accent key types the mark, then itself if they don't combine ("h; a space
-    // types the mark alone). After a held one, that key (a space, or the accent key again, too) commits any
-    // mark the repeats left pending, so what it types is repeat (repeated) until the next key.
-    const held = afterAccent === 'held' && !repeat;
+    lastKey = key;
 
-    if (!COMPOSING_KEYS.has(event.key) || event.key === 'Dead') {
-      accentPair = afterAccent && composition?.type !== type
-        && (held ? [...event.key].length === 1 || event.key === 'Dead' : [...event.key].length === 1 && event.key !== ' ')
-        ? { type, attempt: inputAttempt(type), key: event.key, mark: null, at: 0, repeated: held } : null;
+    if (afterAccent || accentPair) {
+      // Windows: the key after an accent key types the mark, then itself if they don't combine ("h; a space
+      // types the mark alone). After a held one, that key (a space, or the accent key again, too) commits any
+      // mark the repeats left pending, so what it types is repeat (repeated) until the next key.
+      const held = afterAccent === 'held' && !repeat;
+
+      if (!COMPOSING_KEYS.has(key) || key === 'Dead') {
+        const singleKey = key.length === 1 || [...key].length === 1;
+        accentPair = afterAccent && composition?.type !== type
+          && (held ? singleKey || key === 'Dead' : singleKey && key !== ' ')
+          ? { input, type, attempt: inputAttempt(type), key, mark: null, at: 0, repeated: held } : null;
+      }
     }
 
-    afterAccent = event.key === 'Dead' ? (repeat ? 'held' : true) : COMPOSING_KEYS.has(event.key) && afterAccent;
+    afterAccent = key === 'Dead' ? (repeat ? 'held' : true) : Boolean(afterAccent) && COMPOSING_KEYS.has(key) && afterAccent;
   }, { signal });
   // Letting go of a held accent key ends its repeats; what it left pending stays repeated.
   input.addEventListener('keyup', (event) => { if (event.key === 'Dead') heldDeadKey = null; }, { signal });
@@ -348,7 +437,7 @@ function wireComposition(input: HTMLTextAreaElement, type: InputSurface, signal:
     const over = event.data || input.value.slice(input.selectionStart, input.selectionEnd);
     // Chrome and Firefox send the key that opens a composition first: a held accent key's repeat opens a
     // repeated one, and the letter that later commits its mark (â) is ignored with it.
-    composition = { type, attempt: inputAttempt(type), refused: false, replaces: over || null, keyed: false, leaving: false, repeated: Boolean(heldDeadKey), heldMark: heldDeadKey?.mark ?? null, key, mark: null, commit: null, at: 0 };
+    composition = { input, type, attempt: inputAttempt(type), refused: false, replaces: over || null, keyed: false, leaving: false, repeated: Boolean(heldDeadKey), heldMark: heldDeadKey?.mark ?? null, key, mark: null, commit: null, at: 0 };
   }, { signal });
   input.addEventListener('compositionupdate', (event) => {
     if (composition?.type !== type || composition.refused || composition.attempt !== inputAttempt(type)) return;
@@ -376,7 +465,7 @@ function wireComposition(input: HTMLTextAreaElement, type: InputSurface, signal:
 
     // Hand the field back to the passage once the composition is over (finishing commits a pending mark).
     if (composition?.type === type) endComposition(composition, event.data, type, input);
-    else if (inputAttempt(type)) input.value = port.typed(type);
+    else if (inputAttempt(type)) syncField(input, type);
   }, { signal });
   // Focus moving anywhere drops a mark still pending, or committed on the way out, whichever comes first.
   // A held accent key is let go out of the field's hearing; if it is still down when focus returns, its
@@ -407,13 +496,23 @@ function wireComposition(input: HTMLTextAreaElement, type: InputSurface, signal:
     input.addEventListener('beforeinput', (event) => beforeTypingInput(event, type, input), { signal });
     input.addEventListener('input', (event) => {
       if (event.isComposing || composition?.type === type) return;
-      input.value = port.typed(type);
+
+      if (nativeTailSync === input) {
+        nativeTailSync = null;
+
+        if (input.value === port.typed(type)) return;
+      }
+
+      syncField(input, type);
     }, { signal });
     wireComposition(input, type, signal);
     input.addEventListener('keydown', (event) => {
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)
-        || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a')) event.preventDefault();
-      backspaceInEmptyField(event, type, input);
+      const key = event.key;
+
+      if ((key.length > 1 && BLOCKED_NAV_KEYS.has(key))
+        || ((event.ctrlKey || event.metaKey) && (key === 'a' || key === 'A'))) event.preventDefault();
+
+      if (key === 'Backspace') backspaceInEmptyField(event, type, input);
     }, { signal });
     input.addEventListener('paste', (event) => { event.preventDefault(); refusePaste(type); }, { signal });
     input.addEventListener('drop', (event) => event.preventDefault(), { signal });

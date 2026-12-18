@@ -8,7 +8,7 @@ import type { Friend } from './network-race.js';
 import type { AccountSession } from './account-session.js';
 import type { OnlineRaceController } from './online-race.js';
 import type { SealedRun } from './practice-session.js';
-import { createStore } from './store.js';
+import { createStore, isBatchingStores } from './store.js';
 
 interface OfferView {
   visible: boolean; open: boolean; name: string; selected: string; friends: readonly Friend[];
@@ -27,18 +27,45 @@ export function createGhostOffer(accounts: AccountSession, onlineRace: OnlineRac
   let friends: readonly Friend[] = [];
   let disposed = false;
   const busy = () => Boolean(offerRun) && sending === offerRun;
-  const publish = (patch: Partial<OfferView>) => { if (!disposed) flushSync(() => view.publish({ ...view.getSnapshot(), ...patch })); };
+
+  const publish = (patch: Partial<OfferView>) => {
+    if (disposed) return;
+    const current = view.getSnapshot();
+
+    const changed = (patch.visible !== undefined && patch.visible !== current.visible)
+      || (patch.open !== undefined && patch.open !== current.open)
+      || (patch.name !== undefined && patch.name !== current.name)
+      || (patch.selected !== undefined && patch.selected !== current.selected)
+      || (patch.friends !== undefined && patch.friends !== current.friends)
+      || (patch.loading !== undefined && patch.loading !== current.loading)
+      || (patch.empty !== undefined && patch.empty !== current.empty)
+      || (patch.formVisible !== undefined && patch.formVisible !== current.formVisible)
+      || (patch.selectDisabled !== undefined && patch.selectDisabled !== current.selectDisabled)
+      || (patch.sendDisabled !== undefined && patch.sendDisabled !== current.sendDisabled)
+      || (patch.status !== undefined && patch.status !== current.status)
+      || (patch.error !== undefined && patch.error !== current.error);
+
+    if (!changed) return;
+    const apply = () => view.publish({ ...current, ...patch });
+
+    if (isBatchingStores()) apply();
+    else flushSync(apply);
+  };
 
   function render(completed: SealedRun | null = offerRun, payload = accounts.session && challengePayload(completed)) {
+    const visible = Boolean(accounts.session && payload);
+
     if (completed !== offerRun) {
       offerRun = completed;
       sentTo = new Set();
       requests = new Map();
       friendsRequest = null;
-      publish({ open: false, status: '', error: '' });
+      publish({ open: false, status: '', error: '', visible });
+
+      return;
     }
 
-    publish({ visible: Boolean(accounts.session && payload) });
+    publish({ visible });
   }
 
   function racerName() {

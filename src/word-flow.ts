@@ -64,7 +64,15 @@ export function applyWordFlowStep(state: WordFlowState, step: WordFlowStep): Wor
 }
 
 function run(state: WordFlowState, steps: WordFlowStep[]): WordFlowResult {
-  return { state: steps.reduce(applyWordFlowStep, state), steps };
+  let next = state;
+
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+
+    if (step) next = applyWordFlowStep(next, step);
+  }
+
+  return { state: next, steps };
 }
 
 export function applyWordFlowKey(state: WordFlowState, char: string): WordFlowResult {

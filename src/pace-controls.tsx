@@ -3,9 +3,10 @@ import { flushSync } from 'react-dom';
 import { PACE_MIN_WPM, PACE_MAX_WPM, clampPace } from './profile.js';
 import { formatSpeed, speedValue, wpmFromSpeed } from './units.js';
 import type { SpeedUnit } from './units.js';
+import { sameCopy } from './practice-session.js';
 import type { CopyPart } from './practice-session.js';
 import { Copy } from './results-card.js';
-import { createStore } from './store.js';
+import { createStore, isBatchingStores } from './store.js';
 
 interface PacePresentation { on: boolean; custom: boolean; wpm: number; fallback: boolean; valueWpm: number; unit: SpeedUnit }
 
@@ -22,7 +23,27 @@ export function createPaceControls() {
   let detach: (() => void) | null = null;
   let ports: PacePorts | null = null;
   let disposed = false;
-  const publish = (patch: Partial<PaceView>) => { if (!disposed) flushSync(() => view.publish({ ...view.getSnapshot(), ...patch })); };
+
+  const publish = (patch: Partial<PaceView>) => {
+    if (disposed) return;
+    const current = view.getSnapshot();
+
+    const changed = (patch.value !== undefined && patch.value !== current.value)
+      || (patch.shown !== undefined && patch.shown !== current.shown)
+      || (patch.unit !== undefined && patch.unit !== current.unit)
+      || (patch.min !== undefined && patch.min !== current.min)
+      || (patch.max !== undefined && patch.max !== current.max)
+      || (patch.step !== undefined && patch.step !== current.step)
+      || (patch.range !== undefined && patch.range !== current.range)
+      || (patch.visible !== undefined && patch.visible !== current.visible)
+      || (patch.note !== undefined && !sameCopy(patch.note, current.note));
+
+    if (!changed) return;
+    const apply = () => view.publish({ ...current, ...patch });
+
+    if (isBatchingStores()) apply();
+    else flushSync(apply);
+  };
 
   function sync(presentation: PacePresentation) {
     if (disposed) return;

@@ -9,7 +9,7 @@ const out = path.join(root, 'dist');
 const prepaint = await build({
   configFile: false,
   publicDir: false,
-  build: { target: 'es2022', write: false, minify: false,
+  build: { target: 'es2022', write: false, minify: true,
     lib: { entry: path.join(root, 'src/prepaint.ts'), formats: ['iife'], name: 'StilltypePrepaint' } },
 });
 
@@ -20,8 +20,46 @@ await build({
   configFile: false,
   publicDir: false,
   plugins: [{ name: 'inline-prepaint', transformIndexHtml: { order: 'pre', handler: (html) => html.replace('<script data-prepaint></script>', `<script>${paintScript}</script>`) } }],
-  build: { target: 'es2022', assetsInlineLimit: 0, cssMinify: false, sourcemap: false },
+  build: {
+    target: 'es2022', assetsInlineLimit: 0, cssMinify: false, sourcemap: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            { name: 'react', test: /node_modules\/(react|react-dom|scheduler)\// },
+            { name: 'effect', test: /node_modules\/effect\// },
+            { name: 'vocabulary', test: /\/src\/(words|domain-values|passage-options)\.ts$/ },
+          ],
+        },
+      },
+    },
+  },
 });
+
+const builtAssets = await readdir(path.join(out, 'assets'));
+
+const fontUrl = (prefix) => {
+  const match = builtAssets.find((file) => file.startsWith(`${prefix}-`) && /\.(?:ttf|woff2)$/.test(file));
+
+  return match ? `/assets/${match}` : null;
+};
+
+const preloadFonts = {
+  'geist-mono': [fontUrl('geist-mono-400'), fontUrl('geist-mono-500')].filter(Boolean),
+  inter: [fontUrl('inter-roman')].filter(Boolean),
+  literata: [fontUrl('literata-roman')].filter(Boolean),
+  'source-serif': [fontUrl('source-serif-roman')].filter(Boolean),
+  'jetbrains-mono': [fontUrl('jetbrains-mono-400')].filter(Boolean),
+  'ibm-plex-mono': [fontUrl('ibm-plex-mono-400')].filter(Boolean),
+  'roboto-mono': [fontUrl('roboto-mono-400')].filter(Boolean),
+  'fira-code': [fontUrl('fira-code-400')].filter(Boolean),
+};
+
+const htmlPath = path.join(out, 'index.html');
+const html = (await readFile(htmlPath, 'utf8')).replaceAll('__STILLTYPE_FONT_PRELOADS__', JSON.stringify(preloadFonts));
+
+await writeFile(htmlPath, html);
 
 for (const file of ['manifest.webmanifest', 'icons', 'src/fonts']) {
   await mkdir(path.dirname(path.join(out, file)), { recursive: true });

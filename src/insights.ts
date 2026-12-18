@@ -25,8 +25,7 @@ import { skippedText } from './word-flow.js';
 export type { RunRecord, KeyCounts, PatternCounts } from './profile-types.js';
 
 import { DEFAULT_LAYOUT, isDefaultLayout, layoutLabel } from './layouts.js';
-import { DEFAULT_CODE_LANGUAGE } from './code-snippets.js';
-import { bookName } from './books.js';
+import { DEFAULT_CODE_LANGUAGE, bookName } from './passage-options.js';
 import { CORPUS_VERSION, METRIC_VERSION, conditionKey, inputRules, printable, replayAttempt, summarizePatterns, textId } from './typing.js';
 
 export const MAX_RUN_SUMMARIES = 1000;
@@ -533,7 +532,7 @@ const LENGTH_TEXT = {
   time: (c) => `${c.duration} s`,
   quote: (c) => `${c.quoteLength || 'any'} quote`,
   code: (c) => `code · ${c.codeLanguage || DEFAULT_CODE_LANGUAGE}`,
-  book: (c) => bookName(c.book),
+  book: (c) => bookName(typeof c.book === 'string' ? c.book : ''),
   standard: (c) => `${conditionText(c.recipe || '').replace('-', ' ')} · ${c.duration} s`,
 } satisfies Partial<Record<string, (c: ConditionLabelSource) => string>>;
 

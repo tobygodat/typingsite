@@ -3,6 +3,8 @@ import { isRecord } from './domain-values.js';
 import { APP_FONTS, TYPING_FONTS } from './fonts.js';
 import { storedSideBarHidden } from './side-bar.js';
 
+declare const __STILLTYPE_FONT_PRELOADS__: Record<string, readonly string[]> | undefined;
+
 interface PaintTheme {
   id?: unknown;
   colors: Record<string, unknown> & { ground: string };
@@ -76,4 +78,27 @@ try {
   if (typeof preferences?.typingFont === 'string' && TYPING_FONTS.includes(preferences.typingFont)) root.dataset.typingFont = preferences.typingFont;
 
   if (typeof preferences?.appFont === 'string' && APP_FONTS.includes(preferences.appFont)) root.dataset.appFont = preferences.appFont;
+
+  const fontPreloads = __STILLTYPE_FONT_PRELOADS__;
+
+  if (document.head && typeof document.createElement === 'function' && fontPreloads) {
+    const active = [root.dataset.typingFont || TYPING_FONTS[0], root.dataset.appFont || 'inter'];
+    const seen = new Set<string>();
+
+    for (const id of active) {
+      if (!id) continue;
+
+      for (const href of fontPreloads[id] ?? []) {
+        if (seen.has(href)) continue;
+        seen.add(href);
+        const link = document.createElement('link');
+        link.rel = 'preload';
+        link.as = 'font';
+        link.type = href.endsWith('.woff2') ? 'font/woff2' : 'font/ttf';
+        link.crossOrigin = '';
+        link.href = href;
+        document.head.appendChild(link);
+      }
+    }
+  }
 } catch {}

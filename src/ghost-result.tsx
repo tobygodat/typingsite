@@ -9,7 +9,7 @@ import type { InboxController } from './inbox.js';
 import type { PracticeSession } from './practice-session.js';
 import type { Conditions } from './typing.js';
 import type { SealedRun } from './practice-session.js';
-import { createStore } from './store.js';
+import { createStore, isBatchingStores } from './store.js';
 import { ChallengeLink, Copy } from './results-card.js';
 
 type GhostState = 'ready' | 'interrupted' | 'other-input' | 'local' | 'sending' | 'unreplayable' | 'unsendable' | 'failed' | 'sent' | 'kept';
@@ -39,7 +39,26 @@ export function createGhostResult(accounts: AccountSession, practice: PracticeSe
   let race: GhostRace | null = null;
   let ports: GhostResultPorts | null = null;
   let disposed = false;
-  const publish = (patch: Partial<ResultView>) => { if (!disposed) flushSync(() => view.publish({ ...view.getSnapshot(), ...patch })); };
+
+  const publish = (patch: Partial<ResultView>) => {
+    if (disposed) return;
+    const current = view.getSnapshot();
+
+    const changed = (patch.visible !== undefined && patch.visible !== current.visible)
+      || (patch.rematchId !== undefined && patch.rematchId !== current.rematchId)
+      || (patch.margin !== undefined && patch.margin !== current.margin)
+      || (patch.heading !== undefined && patch.heading !== current.heading)
+      || (patch.rows !== undefined && patch.rows !== current.rows)
+      || (patch.rule !== undefined && patch.rule !== current.rule)
+      || (patch.status !== undefined && patch.status !== current.status)
+      || (patch.action !== undefined && patch.action !== current.action);
+
+    if (!changed) return;
+    const apply = () => view.publish({ ...current, ...patch });
+
+    if (isBatchingStores()) apply();
+    else flushSync(apply);
+  };
 
   const say = () => {
     const { heading, margin, status } = view.getSnapshot();

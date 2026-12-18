@@ -10,7 +10,7 @@ import { accountLifetime } from './async-runtime.js';
 import { decodeReply, errorDetails } from './network.js';
 import type { Session } from './network.js';
 import type { AttemptEvent, ReplayTarget } from './typing.js';
-import { TraceSchema, ChallengeSchema, ConditionsSchema } from './network-race.js';
+import { TraceSchema, ChallengeSchema } from './network-race.js';
 import type { CompactTrace, ChallengeScore, GhostChallenge, RaceConditions } from './network-race.js';
 import { at, isRecord } from './domain-values.js';
 import type { HistoricalRecord } from './profile-types.js';
@@ -275,7 +275,39 @@ export function challengeConditions(conditions: unknown, duration: number | null
 
   if (!known || (conditions.mode === 'time') !== (duration !== null) || (conditions.duration ?? null) !== duration) return null;
 
-  return decodeReply(ConditionsSchema, conditions);
+  const out: RaceConditions = {};
+
+  if (conditions.mode === 'time' || conditions.mode === 'words' || conditions.mode === 'quote') out.mode = conditions.mode;
+
+  if (typeof conditions.duration === 'number' || conditions.duration === null) out.duration = conditions.duration;
+
+  if (typeof conditions.count === 'number' || conditions.count === null) out.count = conditions.count;
+
+  if (typeof conditions.punctuation === 'boolean') out.punctuation = conditions.punctuation;
+
+  if (typeof conditions.numbers === 'boolean') out.numbers = conditions.numbers;
+
+  if (typeof conditions.quoteLength === 'string' || conditions.quoteLength === null) out.quoteLength = conditions.quoteLength;
+
+  if (typeof conditions.difficulty === 'string' || conditions.difficulty === null) out.difficulty = conditions.difficulty;
+
+  if (typeof conditions.wordList === 'string' || conditions.wordList === null) out.wordList = conditions.wordList;
+
+  if (conditions.inputClass === 'physical-keyboard' || conditions.inputClass === 'touch') out.inputClass = conditions.inputClass;
+
+  if (conditions.correctionPolicy === 'mandatory' || conditions.correctionPolicy === 'relaxed') out.correctionPolicy = conditions.correctionPolicy;
+
+  if (typeof conditions.language === 'string') out.language = conditions.language;
+
+  if (typeof conditions.corpus === 'string') out.corpus = conditions.corpus;
+
+  if (typeof conditions.metricVersion === 'string') out.metricVersion = conditions.metricVersion;
+
+  if (typeof conditions.textId === 'string') out.textId = conditions.textId;
+
+  if (typeof conditions.sourceKind === 'string') out.sourceKind = conditions.sourceKind;
+
+  return out;
 }
 
 function furthestTyped(attempt: TraceSource, text: unknown) {
