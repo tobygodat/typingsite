@@ -169,7 +169,6 @@ test('a challenge that arrives mid-run waits for the run to end, even with the c
 test('after a race both pick Rematch and the next race starts on its own, the pair keeps a tally, and either can add the other as a friend', async ({ page, browser, supabase }) => {
   supabase.addUser('host@stilltype.test');
   supabase.addUser('lin@stilltype.test');
-  supabase.races.countdownMs = 1000;
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
   await chooseMore(page, 'mode-quote');
@@ -276,7 +275,6 @@ test('after a race both pick Rematch and the next race starts on its own, the pa
 test('a guest races again with the same seat and no new link and keeps no tally, and a host who closes the race ends the choice', async ({ page, browser, supabase }) => {
   test.setTimeout(180_000);
   supabase.addUser('host@stilltype.test');
-  supabase.races.countdownMs = 1000;
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
   await chooseMore(page, 'mode-quote');

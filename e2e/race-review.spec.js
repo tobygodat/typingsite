@@ -281,7 +281,7 @@ test('a race whose traces never come says so once the reads run out, and leaving
 
 test('a rematch while the last race’s traces are awaited ends those reads', async ({ page, browser, supabase }) => {
   supabase.races.dropTraces = true;
-  const { context, lin } = await racePair(page, browser, supabase, { clock: true, countdownMs: 1500 });
+  const { context, lin } = await racePair(page, browser, supabase, { clock: true, countdownMs: 3500 });
 
   try {
     await expect(lin.locator('#online-review-wait')).toHaveText('Graph and Replay appear when both racers’ keystrokes arrive.');
@@ -586,7 +586,7 @@ for (const lost of [0, 1, 2]) {
 // time as now ran its race clock seconds behind the service's: it counted down while the other racer typed, and the
 // service finished it before its own clock ran out. Each later reply bounds the start again, and the earliest counts.
 test('a rematch joined late races on the service’s clock, and both results still show Graph and Replay', async ({ page, browser, supabase }) => {
-  const { context, lin } = await racePair(page, browser, supabase, { countdownMs: 1000 });
+  const { context, lin } = await racePair(page, browser, supabase, { countdownMs: 2500 });
 
   try {
     await expect(page.locator('#online-review')).toBeVisible();
