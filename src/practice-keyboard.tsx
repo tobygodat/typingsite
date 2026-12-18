@@ -9,15 +9,47 @@ interface KeyboardView {
   target: string | null;
 }
 
+function sameList(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function sameLesson(a: KeyboardView['lesson'], b: KeyboardView['lesson']) {
+  return a === b || (a !== null && b !== null && sameList(a.known, b.known) && sameList(a.fresh, b.fresh));
+}
+
 export function createPracticeKeyboard() {
   const view = createStore<KeyboardView>({ layout: 'qwerty', fingers: false, visible: false, lesson: null, target: null });
   const active = createStore<string | null>(null);
 
   return {
     view, active,
-    show(next: Omit<KeyboardView, 'target'>) { view.publish({ ...next, target: view.getSnapshot().target }); },
-    target(target: string | null) { view.publish({ ...view.getSnapshot(), target }); },
-    key(key: string | null) { active.publish(key?.toLowerCase() ?? null); },
+    show(next: Omit<KeyboardView, 'target'>) {
+      const current = view.getSnapshot();
+
+      if (current.layout === next.layout && current.fingers === next.fingers && current.visible === next.visible && sameLesson(current.lesson, next.lesson)) return;
+      view.publish({ ...next, target: current.target });
+
+      if (!next.visible && active.getSnapshot() !== null) active.publish(null);
+    },
+    target(target: string | null) {
+      const current = view.getSnapshot();
+
+      if (current.target === target) return;
+      view.publish({ ...current, target });
+    },
+    key(key: string | null) {
+      const visible = view.getSnapshot().visible || (typeof document !== 'undefined' && document.body.dataset.view === 'learn');
+
+      if (!visible) {
+        if (active.getSnapshot() !== null) active.publish(null);
+
+        return;
+      }
+
+      const next = key?.toLowerCase() ?? null;
+
+      if (next !== active.getSnapshot()) active.publish(next);
+    },
   };
 }
 

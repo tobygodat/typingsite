@@ -83,7 +83,39 @@ const MAX_PAIR_PAUSE_MS = 2000;
 export const CHARS_PER_WORD = 5;
 
 export function metrics(target: unknown, typed: string, attempts: number, mistakes: number, elapsedMs: number) {
-  const correct = [...typed].reduce((sum, char, i) => sum + (char === (typeof target === 'string' ? target[i] : recordedField(target, String(i))) ? 1 : 0), 0);
+  let correct = 0;
+
+  if (typeof target === 'string') {
+    let hasSurrogate = false;
+
+    for (let i = 0; i < typed.length; i += 1) {
+      const code = typed.charCodeAt(i);
+
+      if ((code & 0xf800) === 0xd800) {
+        hasSurrogate = true;
+        break;
+      }
+
+      if (code === target.charCodeAt(i)) correct += 1;
+    }
+
+    if (hasSurrogate) {
+      correct = 0;
+      let i = 0;
+
+      for (const char of typed) {
+        if (char === target[i]) correct += 1;
+        i += 1;
+      }
+    }
+  } else {
+    let i = 0;
+
+    for (const char of typed) {
+      if (char === recordedField(target, String(i))) correct += 1;
+      i += 1;
+    }
+  }
 
   return {
     wpm: elapsedMs > 0 ? Math.round(correct / CHARS_PER_WORD / (elapsedMs / 60000)) : 0,
@@ -196,16 +228,17 @@ export function makePassage(mode: unknown, count: unknown, punctuation: unknown,
 // becomes a number.
 function drawnPassage(draw: () => string, mode: unknown, count: unknown, punctuation: unknown, random: () => number, numbers: unknown, seconds: unknown) {
   const end = mode === 'time' ? Infinity : Number(count);
-  const drawn: string[] = [];
+  let previous: string | undefined;
+  let penultimate: string | undefined;
   const words: string[] = [];
 
   const add = (length: number) => {
     for (let i = 0; i < length; i += 1) {
-      const recent = new Set(drawn.slice(-2));
       let word = draw();
 
-      for (let tries = 0; tries < 100 && (recent.has(word) || (!punctuation && word === 'i')); tries += 1) word = draw();
-      drawn.push(word);
+      for (let tries = 0; tries < 100 && (word === previous || word === penultimate || (!punctuation && word === 'i')); tries += 1) word = draw();
+      penultimate = previous;
+      previous = word;
 
       if (punctuation) word = punctuateWord(word === 'i' ? 'I' : word, words.at(-1), words.length, end, random);
       words.push(numbers && random() < 0.1 ? number(random) : word);
@@ -482,7 +515,7 @@ export function atRunEnd({ elapsedMs, durationMs = null, finished = false }: Run
 // The one judgement behind both checks, so they can't drift apart. A run at its end is judged on its
 // final score with no grace, and a miss there is an end-of-run failure (atEnd). Before the end it is
 // the live check, with the grace.
-export function minimumStop(minimums: unknown, replay: Replay, position: RunPosition): MinimumFailure | null {
+export function minimumStop(minimums: unknown, replay: Pick<Replay, 'score' | 'elapsedMs' | 'insertions'>, position: RunPosition): MinimumFailure | null {
   const atEnd = atRunEnd(position);
   const missed = minimumMissed(minimums, replay.score, atEnd ? null : replay);
 
@@ -605,7 +638,15 @@ export function passageComplete(attempt: Attempt, typed: string) {
 }
 
 export function printable(text: unknown): text is string {
-  return typeof text === 'string' && text.length > 0 && !/[\r\n]/u.test(text);
+  if (typeof text !== 'string' || text.length === 0) return false;
+
+  if (text.length === 1) {
+    const code = text.charCodeAt(0);
+
+    return code !== 10 && code !== 13;
+  }
+
+  return !/[\r\n]/u.test(text);
 }
 
 // Accent (dead) keys reach the page as a short composition: the mark shows, then the next key commits
@@ -880,13 +921,203 @@ export function replayAttempt(attempt: RetainedReplaySource): RetainedReplay {
   };
 }
 
+export interface LiveReplay {
+  typed: string;
+  insertions: number;
+  correctInsertions: number;
+  mistakes: number;
+  elapsedMs: number;
+  score: Score;
+  submitted: boolean;
+  spaces: number;
+}
+
+// Incremental O(1)-per-event live replay for the practice HUD and once-a-second minimum checks.
+// Mirrors replayAttempt's exact typed text, insertions, mistakes, elapsedMs and score without
+// rescanning the event log or building firstAttempts/pairTimings; final scoring still uses replayAttempt.
+export function createLiveReplay(attempt: ReplaySource) {
+  const text = attempt.text;
+  const textLength = text.length;
+  let applied = 0;
+  let typed = '';
+  let insertions = 0;
+  let correctInsertions = 0;
+  let correctKept = 0;
+  let spaces = 0;
+  let hasSurrogate = false;
+  let submitted = false;
+  let startedAt: number | null = null;
+  let endedAt: number | null = null;
+
+  function reset() {
+    applied = 0;
+    typed = '';
+    insertions = 0;
+    correctInsertions = 0;
+    correctKept = 0;
+    spaces = 0;
+    hasSurrogate = false;
+    submitted = false;
+    startedAt = null;
+    endedAt = null;
+  }
+
+  function step(event: AttemptEvent) {
+    if (event.type === 'submit') {
+      submitted = true;
+
+      return;
+    }
+
+    if (event.type === 'focus-lost' || event.type === 'composition' || event.type === 'delete-extra') return;
+
+    if (event.type === 'delete') {
+      const nextLength = Math.max(0, typed.length - Math.max(1, event.count || 1));
+
+      for (let i = nextLength; i < typed.length; i += 1) {
+        const code = typed.charCodeAt(i);
+
+        if (code === 32) spaces -= 1;
+
+        if (!hasSurrogate && code === text.charCodeAt(i)) correctKept -= 1;
+      }
+
+      typed = typed.slice(0, nextLength);
+
+      return;
+    }
+
+    if (event.type === 'skip' || event.type === 'extra') {
+      const { position } = event;
+
+      if (position >= textLength) return;
+
+      if (startedAt === null) startedAt = event.offsetMs;
+      insertions += 1;
+
+      if (event.type === 'skip') {
+        const added = skippedText(textLength, position, event.count);
+
+        for (let i = 0; i < added.length; i += 1) {
+          const code = added.charCodeAt(i);
+
+          if (code === 32) spaces += 1;
+
+          if (!hasSurrogate && code === text.charCodeAt(typed.length + i)) correctKept += 1;
+        }
+
+        typed += added;
+      }
+
+      endedAt = event.offsetMs;
+
+      return;
+    }
+
+    if (event.type !== 'insert' || !printable(event.text)) return;
+
+    if (startedAt === null) startedAt = event.offsetMs;
+
+    if (event.text.length === 1) {
+      const char = event.text;
+      const position = typeof event.position === 'number' && Number.isInteger(event.position) ? event.position : typed.length;
+
+      if (position >= textLength) return;
+      insertions += 1;
+
+      if (char === text[position]) correctInsertions += 1;
+
+      if (event.accepted !== false) {
+        const code = char.charCodeAt(0);
+
+        if ((code & 0xf800) === 0xd800) hasSurrogate = true;
+
+        if (code === 32) spaces += 1;
+
+        if (!hasSurrogate && code === text.charCodeAt(typed.length)) correctKept += 1;
+        typed += char;
+      }
+
+      endedAt = event.offsetMs;
+
+      return;
+    }
+
+    for (const char of event.text) {
+      const position = typeof event.position === 'number' && Number.isInteger(event.position) ? event.position : typed.length;
+
+      if (position >= textLength) break;
+      insertions += 1;
+
+      if (char === text[position]) correctInsertions += 1;
+
+      if (event.accepted !== false) {
+        if (char.length > 1 || (char.charCodeAt(0) & 0xf800) === 0xd800) hasSurrogate = true;
+
+        if (char === ' ') spaces += 1;
+
+        if (!hasSurrogate && char.charCodeAt(0) === text.charCodeAt(typed.length)) correctKept += 1;
+        typed += char;
+      }
+
+      endedAt = event.offsetMs;
+    }
+  }
+
+  function advance() {
+    const events = attempt.events || [];
+
+    if (applied > events.length) reset();
+
+    while (applied < events.length) {
+      const event = events[applied];
+
+      if (event) step(event);
+      applied += 1;
+    }
+  }
+
+  return {
+    spaces() {
+      advance();
+
+      return spaces;
+    },
+    snapshot(endedAtOverride?: number | null): LiveReplay {
+      advance();
+      const elapsedMs = Math.max(0, (endedAtOverride ?? attempt.endedAt ?? endedAt ?? 0) - (attempt.startedAt ?? startedAt ?? 0));
+      const mistakes = insertions - correctInsertions;
+
+      const score = hasSurrogate
+        ? metrics(text, typed, insertions, mistakes, elapsedMs)
+        : {
+          wpm: elapsedMs > 0 ? Math.round(correctKept / CHARS_PER_WORD / (elapsedMs / 60000)) : 0,
+          accuracy: insertions ? Math.round(((insertions - mistakes) / insertions) * 100) : 100,
+        };
+
+      return { typed, insertions, correctInsertions, mistakes, elapsedMs, score, submitted, spaces };
+    },
+  };
+}
+
 // What one event does to the typed text: the same rules replayAttempt applies, typed text only.
 function typedAfter(typed: string, event: AttemptEvent, text: string) {
   if (event.type === 'delete') return typed.slice(0, Math.max(0, typed.length - Math.max(1, event.count || 1)));
 
   if (event.type === 'skip') return typed + skippedText(text.length, event.position, event.count);
 
-  if (event.type !== 'insert' || !printable(event.text) || event.accepted === false) return typed;
+  if (event.type !== 'insert' || event.accepted === false) return typed;
+
+  if (event.text.length === 1) {
+    const code = event.text.charCodeAt(0);
+
+    if (code === 10 || code === 13) return typed;
+    const position = typeof event.position === 'number' && Number.isInteger(event.position) ? event.position : typed.length;
+
+    return position >= text.length ? typed : typed + event.text;
+  }
+
+  if (!printable(event.text)) return typed;
   let next = typed;
 
   for (const char of event.text) {
@@ -926,8 +1157,11 @@ export function replayFlow(attempt: ReplaySource) {
 
     last = t;
 
-    while (applied < events.length && !(at(events, applied).offsetMs > t)) {
-      state = flowAfter(state, at(events, applied));
+    while (applied < events.length) {
+      const event = events[applied];
+
+      if (!event || event.offsetMs > t) break;
+      state = flowAfter(state, event);
       applied += 1;
     }
 

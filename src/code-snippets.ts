@@ -1,5 +1,7 @@
-import { lookup } from './domain-values.js';
-import { at } from './domain-values.js';
+import { at, lookup } from './domain-values.js';
+import { CODE_LANGUAGES, DEFAULT_CODE_LANGUAGE } from './passage-options.js';
+
+export { CODE_LANGUAGES, DEFAULT_CODE_LANGUAGE };
 
 // Original code snippets for code mode. The engine has no line breaks, so each snippet is
 // auto-unindented and its lines are joined with a single space, and must still be valid code once
@@ -8,8 +10,6 @@ import { at } from './domain-values.js';
 // MAX_CODE_TOKEN characters or fewer so they rarely have to break mid-token on a narrow screen.
 // A code test is one snippet, so each joins to between MIN_CODE_CHARS and MAX_CODE_CHARS
 // characters: 30 to 60 seconds at 100 wpm.
-export const CODE_LANGUAGES = ['js', 'python', 'go', 'rust'];
-export const DEFAULT_CODE_LANGUAGE = 'js';
 export const MAX_CODE_TOKEN = 24;
 export const MIN_CODE_CHARS = 250;
 export const MAX_CODE_CHARS = 500;

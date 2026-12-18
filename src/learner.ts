@@ -227,32 +227,61 @@ let frequencyTable: Frequency | null = null;
 
 export function englishFrequency() {
   if (frequencyTable) return frequencyTable;
-  const pairs = new Map<string, number>();
-  const keys = new Map<string, number>();
+  const keyWeights = new Float64Array(26);
+  const pairWeights = new Float64Array(26 * 26);
+  const keyOrder: number[] = [];
+  const pairOrder: number[] = [];
   let pairTotal = 0;
   let keyTotal = 0;
+  const words = wordList('5k');
 
-  wordList('5k').forEach((word, rank) => {
+  for (let rank = 0; rank < words.length; rank += 1) {
+    const word = words[rank] ?? '';
     const weight = 1 / (rank + 1);
-    const letters = word.toLowerCase();
+    let previous = -1;
 
-    for (let i = 0; i < letters.length; i += 1) {
-      if (!LETTER.test(letters.charAt(i))) continue;
-      keys.set(letters.charAt(i), (keys.get(letters.charAt(i)) || 0) + weight);
+    for (let i = 0; i < word.length; i += 1) {
+      let code = word.charCodeAt(i);
+
+      if (code >= 65 && code <= 90) code += 32;
+      const letter = code - 97;
+
+      if (letter < 0 || letter >= 26) {
+        previous = -1;
+        continue;
+      }
+
+      const prevKey = keyWeights[letter] ?? 0;
+
+      if (prevKey === 0) keyOrder.push(letter);
+      keyWeights[letter] = prevKey + weight;
       keyTotal += weight;
 
-      if (i > 0 && LETTER.test(letters.charAt(i - 1))) {
-        const pair = letters.slice(i - 1, i + 1);
-        pairs.set(pair, (pairs.get(pair) || 0) + weight);
+      if (previous >= 0) {
+        const slot = previous * 26 + letter;
+        const prevPair = pairWeights[slot] ?? 0;
+
+        if (prevPair === 0) pairOrder.push(slot);
+        pairWeights[slot] = prevPair + weight;
         pairTotal += weight;
       }
-    }
-  });
 
-  frequencyTable = {
-    pairs: new Map([...pairs].map(([pair, w]) => [pair, w / pairTotal])),
-    keys: new Map([...keys].map(([key, w]) => [key, w / keyTotal])),
-  };
+      previous = letter;
+    }
+  }
+
+  const keys = new Map<string, number>();
+  const pairs = new Map<string, number>();
+
+  for (const letter of keyOrder) keys.set(String.fromCharCode(97 + letter), (keyWeights[letter] ?? 0) / keyTotal);
+
+  for (const slot of pairOrder) {
+    const first = Math.floor(slot / 26);
+    const second = slot - first * 26;
+    pairs.set(String.fromCharCode(97 + first, 97 + second), (pairWeights[slot] ?? 0) / pairTotal);
+  }
+
+  frequencyTable = { pairs, keys };
 
   return frequencyTable;
 }

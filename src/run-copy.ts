@@ -3,7 +3,6 @@ import type { Attempt, MinimumFailure } from './typing.js';
 import { conditionParts, correctionLabel } from './insights.js';
 import type { ConditionLabelSource } from './insights.js';
 import { at as indexed, isRecord } from './domain-values.js';
-import { bookPage } from './books.js';
 import { LESSONS, LESSON_ACCURACY, lessonKeys, makeupShort } from './lessons.js';
 import { speedFigure } from './units.js';
 import type { NativeCopy } from './native-copy.js';
@@ -11,7 +10,7 @@ import type { LearningStore } from './learning-store.js';
 
 type RunDescription = Omit<Partial<Attempt>, 'minimums' | 'conditions' | 'kind' | 'status' | 'stopped'> & { kind?: string; minimums?: unknown; conditions?: ConditionLabelSource };
 
-export function createRunCopy(learning: LearningStore, conditions: () => ConditionLabelSource) {
+export function createRunCopy(learning: LearningStore, conditions: () => ConditionLabelSource, bookPage: typeof import('./books.js').bookPage) {
   const customOrderLabel = (order: unknown) => String(Reflect.get({ shuffled: 'shuffled words', random: 'random words' }, String(order)) || 'as written');
 
   const recipeLabel = (recipe = STANDARD_VERSION) => recipe.replace('-', ' ');

@@ -37,6 +37,7 @@ import { copyParts, plain } from './native-copy.js';
 import { createApplicationLifetime } from './application-lifetime.js';
 import { startPageWork, disposePageWork } from './async-runtime.js';
 import { flushSync } from 'react-dom';
+import { batchStoreUpdates, isBatchingStores } from './store.js';
 import { createInputController } from './input.js';
 import { NOTICES } from './input-notices.js';
 import { renderText, updateCharacterStates } from './passage-view.js';
@@ -59,8 +60,7 @@ import {
   withWordFlow,
 } from './typing.js';
 import { wordListIds } from './words.js';
-import { codePassage } from './code-snippets.js';
-import { BOOKS, BOOK_VERSION, bookPlace, openBook } from './books.js';
+import { BOOKS, BOOK_VERSION } from './passage-options.js';
 import { LENGTHS, isPresetLength } from './lengths.js';
 import { layoutIds, layoutLabel, normalizeLayout } from './layouts.js';
 import { normalizeWordHighlight } from './word-highlight.js';
@@ -144,6 +144,22 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   let historyWaiting = false;
 
+  let runCountsSaveTimer = 0;
+
+  function flushRunCountsSave() {
+    if (runCountsSaveTimer) { lifetime.clearTimeout(runCountsSaveTimer); runCountsSaveTimer = 0; }
+
+    saveRunCounts();
+  }
+
+  function scheduleRunCountsSave() {
+    if (runCountsSaveTimer) return;
+    runCountsSaveTimer = lifetime.timeout(() => {
+      runCountsSaveTimer = 0;
+      saveRunCounts();
+    }, 0);
+  }
+
   const saveRunCounts = runSession.saveCounts;
   const initialProfile = loadProfile();
   learning.initialize(initialProfile, preferencesInUse(initialProfile.preferences, initialProfile));
@@ -173,10 +189,9 @@ export async function attachApplication({ practice, learning, palette, settings:
   const finishRacePlayer = challenge.local.finish;
 
   const previewGlide = createWordGlide();
-
-  $('settings-preview-passage').append(previewGlide.element);
-
-  lifetime.observeResize(() => placePreviewGlide({ instant: true }), $('settings-preview-passage'));
+  const preview = $('settings-preview-passage');
+  preview.append(previewGlide.element);
+  lifetime.observeResize(() => placePreviewGlide({ instant: true }), preview);
 
   function placePreviewGlide({ instant = false, from = 0 } = {}) {
     const previewPassage = $('settings-preview-passage');
@@ -319,6 +334,7 @@ export async function attachApplication({ practice, learning, palette, settings:
 
     const stored: HistoricalRecord = { ...profileDefaults(learning.profile), ...learning.profile.preferences };
     const next: HistoricalRecord = { ...learning.preferences };
+    let changedAny = false;
     let changedConditions = false;
     preferencesWaiting = false;
 
@@ -331,10 +347,12 @@ export async function attachApplication({ practice, learning, palette, settings:
       }
 
       next[key] = stored[key];
+      changedAny = true;
 
       if (!DISPLAY_PREFERENCES.has(key)) changedConditions = true;
     }
 
+    if (!changedAny) return;
     const json = JSON.stringify(next);
 
     if (json === learning.livePreferences) return;
@@ -371,7 +389,18 @@ export async function attachApplication({ practice, learning, palette, settings:
     if (!announcing.includes(message)) announcing.push(message);
   }
 
-  const { recipeLabel, recipeSummary, describeConditions, describeMinimums, stopReason, describeRun, inputLabel } = createRunCopy(learning, conditions);
+  let books: typeof import('./books.js') | undefined;
+  let snippets: typeof import('./code-snippets.js') | undefined;
+
+  function loadPassages(mode: 'code' | 'book') {
+    if (mode === 'book' && !books) return import('./books.js').then((module) => { books = module; });
+
+    if (mode === 'code' && !snippets) return import('./code-snippets.js').then((module) => { snippets = module; });
+
+    return null;
+  }
+
+  const { recipeLabel, recipeSummary, describeConditions, describeMinimums, stopReason, describeRun, inputLabel } = createRunCopy(learning, conditions, (id) => books?.bookPage(id) ?? null);
 
   const startedBy = (event: { pointerType?: string } | null) => (event?.pointerType && event.pointerType !== 'mouse' ? 'touch' : 'physical-keyboard');
 
@@ -379,6 +408,30 @@ export async function attachApplication({ practice, learning, palette, settings:
   const TEXT_FIELDS = 'textarea, input:not([type="checkbox"])';
 
   let runActive = false;
+  let chromeHidden = false;
+  let chromeFrame = 0;
+  let chromeTimer = 0;
+
+  function cancelPendingChrome() {
+    if (chromeFrame) { cancelAnimationFrame(chromeFrame); chromeFrame = 0; }
+
+    if (chromeTimer) { lifetime.clearTimeout(chromeTimer); chromeTimer = 0; }
+  }
+
+  function applyChromeHidden() {
+    cancelPendingChrome();
+
+    if (chromeHidden && document.body.dataset.running !== 'true') document.body.dataset.running = 'true';
+  }
+
+  function markRunStarted() {
+    if (!runActive) {
+      runActive = true;
+      runChanged();
+    }
+
+    queueMicrotask(() => { if (runActive && !chromeHidden) showChrome(false); });
+  }
 
   function setRunning(running: boolean) {
     if (runActive !== running) {
@@ -388,6 +441,40 @@ export async function attachApplication({ practice, learning, palette, settings:
 
     if (!running) flushDeferredSync();
     showChrome(!running);
+  }
+
+  let statusDot: HTMLSpanElement | null = null;
+  let statusText: Text | null = null;
+
+  function setTypingStatus(text: string, badge: string, dot = false) {
+    const node = $('typing-status');
+
+    if (node.className !== badge) node.className = badge;
+
+    if (dot) {
+      if (!statusDot || statusDot.parentNode !== node) {
+        statusDot = node.querySelector<HTMLSpanElement>('.status-dot');
+
+        if (!statusDot) {
+          statusDot = document.createElement('span');
+          statusDot.className = 'status-dot';
+          statusDot.setAttribute('aria-hidden', 'true');
+        }
+      }
+
+      if (!statusText || statusText.parentNode !== node) {
+        statusText = document.createTextNode(text);
+        node.replaceChildren(statusDot, statusText);
+      } else if (statusText.data !== text) {
+        statusText.data = text;
+      }
+
+      return;
+    }
+
+    statusText = null;
+
+    if (node.childNodes.length !== 1 || node.firstChild?.nodeType !== Node.TEXT_NODE || node.textContent !== text) node.textContent = text;
   }
 
   function runChanged() {
@@ -421,9 +508,34 @@ export async function attachApplication({ practice, learning, palette, settings:
   }
 
   function showChrome(shown: boolean) {
-    const value = String(!shown);
+    if (shown) {
+      chromeHidden = false;
+      cancelPendingChrome();
 
-    if (document.body.dataset.running !== value) document.body.dataset.running = value;
+      if (document.body.dataset.running !== 'false') document.body.dataset.running = 'false';
+
+      return;
+    }
+
+    if (document.body.dataset.running === 'true') {
+      chromeHidden = true;
+
+      return;
+    }
+
+    // Key 0 paints the first character and caret before fading peripheral chrome; a second key while a frame is still
+    // pending (including under paused test clocks) applies the fade immediately.
+    if (chromeHidden) {
+      applyChromeHidden();
+
+      return;
+    }
+
+    chromeHidden = true;
+    chromeFrame = requestAnimationFrame(() => {
+      chromeFrame = 0;
+      chromeTimer = lifetime.timeout(applyChromeHidden, 0);
+    });
   }
 
   function currentBestKey() {
@@ -454,8 +566,13 @@ export async function attachApplication({ practice, learning, palette, settings:
   function applyPreferences() {
     syncLayout();
     applyFonts();
-    document.body.dataset.wordHighlight = learning.preferences.wordHighlight;
-    document.body.dataset.wordHighlightSlide = String(learning.preferences.wordHighlightSlide);
+    const nextHighlight = learning.preferences.wordHighlight;
+    const nextSlide = String(learning.preferences.wordHighlightSlide);
+    const highlightChanged = document.body.dataset.wordHighlight !== nextHighlight || document.body.dataset.wordHighlightSlide !== nextSlide;
+    document.body.dataset.wordHighlight = nextHighlight;
+    document.body.dataset.wordHighlightSlide = nextSlide;
+
+    if (highlightChanged) relayoutText();
     applyTypingMotion();
     document.body.dataset.tapePreference = String(learning.preferences.tape);
     document.body.dataset.liveMetrics = String(learning.preferences.liveMetrics);
@@ -520,7 +637,7 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   function showMinimumNote() {
     const minimums = describeMinimums(practiceMinimums());
-    flushSync(() => practice.controls.publish({ ...practice.controls.getSnapshot(), minimums: copyParts(minimums), minimumVisible: Boolean(minimums.length) && !editors.customOpen && !composeOpen && practice.sessionKind !== 'custom' }));
+    practice.presentControls({ minimums: copyParts(minimums), minimumVisible: Boolean(minimums.length) && !editors.customOpen && !composeOpen && practice.sessionKind !== 'custom' });
   }
 
   const RULE_NOTES = {
@@ -564,6 +681,10 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   }
 
+  function currentBookPage() {
+    return learning.preferences.mode === 'book' && books ? books.bookPlace(learning.profile.runs, learning.preferences.book) + 1 : 1;
+  }
+
   function setModeControls() {
     quoteFilters.dismiss();
   
@@ -573,16 +694,15 @@ export async function attachApplication({ practice, learning, palette, settings:
 
     if (custom || composeOpen || learning.preferences.mode === "standard") closeCustomLength();
     renderLengthOptions();
-    flushSync(() => practice.controls.publish({
-      ...practice.controls.getSnapshot(),
-      visible: practice.sessionKind === 'practice' || practice.sessionKind === 'custom', bookPage: bookPlace(learning.profile.runs, learning.preferences.book) + 1,
+    practice.presentControls({
+      visible: practice.sessionKind === 'practice' || practice.sessionKind === 'custom', bookPage: currentBookPage(),
       mode: learning.preferences.mode, duration: learning.preferences.duration, count: learning.preferences.count,
       lengthMode: (learning.preferences.mode === 'time' || learning.preferences.mode === 'words') ? learning.preferences.mode : practice.controls.getSnapshot().lengthMode,
       lengthValue: learning.preferences.mode === 'time' ? learning.preferences.duration : learning.preferences.mode === 'words' ? learning.preferences.count : practice.controls.getSnapshot().lengthValue,
       punctuation: Boolean(learning.preferences.punctuation), adaptive: learning.preferences.adaptive,
       custom, customOpen: editors.customOpen, manualOpen: editors.view.getSnapshot().manual, composing: composeOpen, codeLanguage: learning.preferences.codeLanguage,
       standardRecipe: recipeSummary() + ' · ' + correctionLabel(standardConditions().correctionPolicy),
-    }));
+    });
     showBest();
     requestAnimationFrame(() => updateGlides());
   }
@@ -594,7 +714,11 @@ export async function attachApplication({ practice, learning, palette, settings:
   }
 
   function choosePassage(extraSeen: readonly unknown[] = [], { allowRepeats = false } = {}) {
-    if (learning.preferences.mode === 'code') return { ...codePassage(learning.preferences.codeLanguage, { seenIds: [...learning.profile.seenTextIds, ...extraSeen] }), corpus: CORPUS_VERSION };
+    if (learning.preferences.mode === 'code') {
+      if (!snippets) throw new TypeError('A code passage requires snippets');
+
+      return { ...snippets.codePassage(learning.preferences.codeLanguage, { seenIds: [...learning.profile.seenTextIds, ...extraSeen] }), corpus: CORPUS_VERSION };
+    }
 
     if (learning.preferences.mode === 'book') return bookPassage(extraSeen);
 
@@ -613,10 +737,10 @@ export async function attachApplication({ practice, learning, palette, settings:
   }
 
   function bookPassage(extraSeen: readonly unknown[] = []) {
-    const book = openBook(learning.preferences.book);
+    const book = books?.openBook(learning.preferences.book);
 
     if (!book) throw new TypeError('A book passage requires its book');
-    const page = indexed(book, bookPlace(learning.profile.runs, learning.preferences.book));
+    const page = indexed(book, currentBookPage() - 1);
     const seen = [...learning.profile.seenTextIds, ...extraSeen].includes(page.id);
 
     return { ...page, textVersion: `${page.id}@1`, corpus: BOOK_VERSION, difficulty: 'book', fresh: !seen, exhausted: seen };
@@ -632,28 +756,36 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   function setPassageNotice(text: string) {
     inputPresentation.noticeText = text;
-    $('input-help').textContent = text;
-    $('input-help-reserve').textContent = text;
+    const help = $('input-help');
+
+    if (help.textContent !== text) help.textContent = text;
+    const reserve = $('input-help-reserve');
+
+    if (reserve.textContent !== text) reserve.textContent = text;
+  }
+
+  function sessionCopyFor(kind: SessionKind): [string, string, string] {
+    switch (kind) {
+      case 'practice': return ['practice', 'Practice', ''];
+      case 'drill': return [`drill · ${drillLength()} s`, training.target ? `Practice “${training.target}”` : 'General drill', 'Doesn’t count toward your best.'];
+      case 'custom': return ['custom text', 'Your text', 'Doesn’t count toward your best.'];
+      case 'retest': return ['fresh-text retest', 'Measure the change', passage?.fresh === false ? 'You’ve seen every matching quote, so this can’t be a fresh comparison.' : 'Fresh text, same conditions.'];
+      case 'missed': return ['missed words', training.words?.recurring ? 'Practice words you keep missing' : 'Practice missed and slowest words', 'Doesn’t count toward your best.'];
+      case 'daily': return ['daily challenge', 'Today’s passage', `${passage?.day} · resets at 00:00 UTC · ${passage?.firstDailyAttempt ? 'first attempt' : 'repeat attempt'}${passage?.firstDailyAttempt && !passage?.fresh ? ' · previously displayed passage' : ''}`];
+      case 'lesson': return ['lesson', `Lesson ${lessons.index + 1} · ${keysLabel(indexed(LESSONS, lessons.index).keys)}`, lessonCopy(lessons.index, passage)];
+      case 'challenge': return ghostResult.race?.local === 'friend' ? ['friend challenge', 'Race a friend', 'Race their recording. Share a rematch link when you finish.']
+        : ghostResult.race?.local === 'best' ? ['ghost race', 'Race your best run', 'The ghost is your own recording. Not counted toward your best.']
+        : ['ghost race', `Race ${ghostResult.race?.name}’s run`, 'Your first finish without a break is sent. Not counted toward your best.'];
+    }
   }
 
   function configureSessionCopy() {
-    const copy = {
-      practice: ['practice', 'Practice', ''],
-      drill: [`drill · ${drillLength()} s`, training.target ? `Practice “${training.target}”` : 'General drill', 'Doesn’t count toward your best.'],
-      custom: ['custom text', 'Your text', 'Doesn’t count toward your best.'],
-      retest: ['fresh-text retest', 'Measure the change', passage?.fresh === false ? 'You’ve seen every matching quote, so this can’t be a fresh comparison.' : 'Fresh text, same conditions.'],
-      missed: ['missed words', training.words?.recurring ? 'Practice words you keep missing' : 'Practice missed and slowest words', 'Doesn’t count toward your best.'],
-      daily: ['daily challenge', 'Today’s passage', `${passage?.day} · resets at 00:00 UTC · ${passage?.firstDailyAttempt ? 'first attempt' : 'repeat attempt'}${passage?.firstDailyAttempt && !passage?.fresh ? ' · previously displayed passage' : ''}`],
-      lesson: ['lesson', `Lesson ${lessons.index + 1} · ${keysLabel(indexed(LESSONS, lessons.index).keys)}`, lessonCopy(lessons.index, passage)],
-      challenge: ghostResult.race?.local === 'friend' ? ['friend challenge', 'Race a friend', 'Race their recording. Share a rematch link when you finish.']
-        : ghostResult.race?.local === 'best' ? ['ghost race', 'Race your best run', 'The ghost is your own recording. Not counted toward your best.']
-        : ['ghost race', `Race ${ghostResult.race?.name}’s run`, 'Your first finish without a break is sent. Not counted toward your best.'],
-    }[practice.sessionKind];
+    const [kicker, title, description] = sessionCopyFor(practice.sessionKind);
 
-    practice.presentIntro({ kicker: copy[0], title: copy[1], description: copy[2] });
-    document.body.dataset.session = practice.sessionKind;
-    flushSync(() => practice.controls.publish({ ...practice.controls.getSnapshot(), visible: practice.sessionKind === 'practice' || practice.sessionKind === 'custom', bookPage: bookPlace(learning.profile.runs, learning.preferences.book) + 1 }));
-  
+    practice.presentIntro({ kicker, title, description });
+
+    if (document.body.dataset.session !== practice.sessionKind) document.body.dataset.session = practice.sessionKind;
+    practice.presentControls({ visible: practice.sessionKind === 'practice' || practice.sessionKind === 'custom', bookPage: currentBookPage() });
     showBest();
   }
 
@@ -661,13 +793,38 @@ export async function attachApplication({ practice, learning, palette, settings:
     if (!('id' in value) || (value.id !== null && typeof value.id !== 'string') || !('text' in value) || typeof value.text !== 'string') throw new TypeError('A native passage requires its id and text');
   }
 
-  function resetSession(kind: SessionKind = practice.sessionKind, { focus = false, selectedPassage = null, show = true, keepRace = false, leaveCompose = false }: ResetOptions = {}) {
+  let resetVersion = 0;
+
+  function clearPassage(message: string) {
+    passage = null;
+    practice.attempt = null;
+    practice.startTime = null;
+    $('typing-input').value = '';
+    $('typing-input').disabled = true;
+    primaryFx.reset([]);
+    primaryCharacters = [];
+    primaryTextView = null;
+    $('text-display').textContent = message;
+    $('accessible-passage').textContent = message;
+  }
+
+  function resetSession(kind: SessionKind = practice.sessionKind, options: ResetOptions = {}) {
+    let focusTarget: 'typing' | 'compose' | null = null;
+    const ready = batchStoreUpdates(() => resetSessionNow(kind, options, (target) => { focusTarget = target; }), flushSync);
+
+    if (focusTarget === 'compose') compose.focus();
+    else if (focusTarget === 'typing') $('typing-input').focus({ preventScroll: true });
+
+    return ready;
+  }
+
+  function resetSessionNow(kind: SessionKind, { focus = false, selectedPassage = null, show = true, keepRace = false, leaveCompose = false }: ResetOptions, onFocus: (target: 'typing' | 'compose') => void) {
 
     if (composeOpen) {
       if (kind === 'practice' && !leaveCompose) {
         switchView('practice');
 
-        if (focus) compose.focus();
+        if (focus) onFocus('compose');
 
         return false;
       }
@@ -678,7 +835,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     typingHost.clearFor('primary');
     runSession.stopClock();
     setRunning(false);
-    saveRunCounts();
+    scheduleRunCountsSave();
 
     followStoredPreferences({ conditions: kind !== 'retest' && kind !== 'drill' });
     setPassageNotice('');
@@ -695,6 +852,32 @@ export async function attachApplication({ practice, learning, palette, settings:
     if (kindChanged && kind !== 'custom') editors.customOpen = false;
 
     if (kindChanged) setModeControls();
+
+    const version = ++resetVersion;
+    const { mode } = learning.preferences;
+    const loading = !selectedPassage && (kind === 'practice' || kind === 'retest') && (mode === 'code' || mode === 'book') && loadPassages(mode);
+
+    if (loading) {
+      clearPassage('Loading passage…');
+      $('typing-status').textContent = 'Loading';
+
+      if (show) switchView('practice');
+      void loading.then(() => {
+        if (lifetime.signal.aborted || version !== resetVersion) return;
+
+        if (show && document.body.dataset.view !== 'practice') return;
+        resetSession(kind, { focus: focus && !document.querySelector('dialog[open]'), show: false, keepRace: true });
+      }, () => {
+        if (lifetime.signal.aborted || version !== resetVersion) return;
+        const message = 'Passage unavailable. Reload the page to try again.';
+        $('typing-status').textContent = 'Unavailable';
+        $('text-display').textContent = message;
+        $('accessible-passage').textContent = message;
+        announce(message);
+      });
+
+      return false;
+    }
 
     if (kind === 'lesson' && !lessonUnlocked(learning.profile.lessons, lessons.index)) lessons.index = nextLessonIndex(learning.profile.lessons);
 
@@ -715,17 +898,8 @@ export async function attachApplication({ practice, learning, palette, settings:
     if (!passage) {
       if (kind === 'retest') showUnavailableRetest('No passage matches the original conditions. Change the quote filters, then run a new baseline.');
       else {
-        practice.attempt = null;
-        practice.startTime = null;
-        $('typing-input').value = '';
-        $('typing-input').disabled = true;
-        primaryFx.reset([]);
-        primaryCharacters = [];
-        primaryTextView = null;
-        $('text-display').textContent = 'No passage matches these filters.';
-        $('accessible-passage').textContent = 'No passage matches these filters.';
-        $('typing-status').textContent = 'No matching text';
-        $('typing-status').className = 'badge badge-warning';
+        clearPassage('No passage matches these filters.');
+        setTypingStatus('No matching text', 'badge badge-warning');
         practice.presentIntro({ conditions: copyParts(describeConditions()) });
         $('input-help').textContent = 'Try another quote length or difficulty.';
         showSpeed($('live-wpm'), null);
@@ -783,7 +957,9 @@ export async function attachApplication({ practice, learning, palette, settings:
     $('typing-input').value = '';
     $('typing-input').disabled = false;
     $('accessible-passage').textContent = passage.text;
-    $('text-display').dataset.passage = practice.attempt.conditions.mode === 'code' ? 'code' : 'prose';
+    const passageKind = practice.attempt.conditions.mode === 'code' ? 'code' : 'prose';
+
+    if ($('text-display').dataset.passage !== passageKind) $('text-display').dataset.passage = passageKind;
     primaryTextView = renderText($('text-display'), passage.text, { tape: onTape });
     primaryCharacters = primaryTextView.characters;
     primaryFx.reset(primaryCharacters);
@@ -797,8 +973,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     renderKeyboard();
 
     if (kind !== 'lesson') markKeyboardTargets(kind === 'drill' ? training.target : null);
-    $('typing-status').className = 'badge badge-info';
-    $('typing-status').innerHTML = '<span class="status-dot" aria-hidden="true"></span>Ready';
+    setTypingStatus('Ready', 'badge badge-info', true);
   
     setPassageNotice(repeatedTextNotice());
     practice.presentIntro({ conditions: copyParts(describeRun(practice.attempt)) });
@@ -807,12 +982,14 @@ export async function attachApplication({ practice, learning, palette, settings:
 
     if (show) switchView('practice');
 
-    if (focus) $('typing-input').focus({ preventScroll: true });
+    if (focus) onFocus('typing');
 
     return true;
   }
 
   function recordSeenOnDisplay(ids: (string | null | undefined)[]) {
+    if (!displayedIds && !ids.some((id) => Boolean(id) && typeof id === 'string')) return;
+
     if (!displayedIds) {
       queueMicrotask(() => {
         const batch = displayedIds;
@@ -839,6 +1016,7 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   function openCompose() {
     if (!composeOpen) {
+      resetVersion += 1;
       runSession.stopClock();
 
       if (practice.attempt?.status === 'running') {
@@ -880,7 +1058,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     origin: (type) => type === 'primary' ? practice.startTime : race.startTime,
     durationMs: sessionDurationMs, start: (...args) => inputPresentation.start(...args),
     finish: (type, elapsed) => type === 'primary' ? finishPrimary(elapsed) : type === 'online' ? typingHost.online?.finish() : finishRacePlayer(),
-    refresh: (...args) => inputPresentation.refresh(...args), notice: (...args) => inputPresentation.notice(...args), play: (outcome) => sounds.play(outcome),
+    refresh: (...args) => inputPresentation.refresh(...args), notice: (...args) => inputPresentation.notice(...args), play: (outcome, key) => sounds.play(outcome, key),
   });
 
   const offsetFor = typingHost.offsetFor;
@@ -920,24 +1098,26 @@ export async function attachApplication({ practice, learning, palette, settings:
     return { wpm, cps: (wpm * CHARS_PER_WORD) / 60, fromBest, fallback };
   }
 
-  function showPace() {
+  function showPace(pace = ghostPace()) {
     const on = ghostOn();
-    const pace = ghostPace();
     const shown = on && practice.sessionKind !== 'challenge';
     practice.presentIntro({ paceVisible: shown, pace: copyParts(shown ? ['pace ', speedFigure(pace.wpm)] : '') });
     selectSetting('pace-select', learning.preferences.paceCaret);
     settingsView.pace.sync({ on, custom: learning.preferences.paceCaret === 'custom', wpm: pace.wpm, fallback: pace.fallback,
       unit: learning.preferences.speedUnit, valueWpm: learning.preferences.paceWpm });
-    document.body.dataset.ghost = on ? 'on' : 'off';
+    const ghostValue = on ? 'on' : 'off';
+
+    if (document.body.dataset.ghost !== ghostValue) document.body.dataset.ghost = ghostValue;
   }
 
   function armPace() {
     const start = practice.startTime;
     const running = practice.attempt?.status === 'running' && start !== null;
     const live = running || practice.attempt?.status === 'ready';
+    const pace = ghostPace();
 
-    if (practice.sessionKind !== 'challenge') primaryFx.ghost.arm(ghostOn() && live ? ghostPace().cps : 0, running ? start : 0);
-    showPace();
+    if (practice.sessionKind !== 'challenge') primaryFx.ghost.arm(ghostOn() && live ? pace.cps : 0, running ? start : 0);
+    showPace(pace);
   }
 
   function setPaceCaret(mode: ActivePreferences['paceCaret'], { speed = false } = {}) {
@@ -966,8 +1146,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     $('typing-input').disabled = true;
     primaryFx.finish();
     setRunning(false);
-    $('typing-status').className = `badge ${valid ? 'badge-success' : 'badge-warning'}`;
-    $('typing-status').textContent = valid ? 'Complete' : completed.failed ? 'Failed' : 'Interrupted';
+    setTypingStatus(valid ? 'Complete' : completed.failed ? 'Failed' : 'Interrupted', `badge ${valid ? 'badge-success' : 'badge-warning'}`);
 
     if (practice.sessionKind === 'lesson') {
       finishLesson(completed, valid);
@@ -976,51 +1155,64 @@ export async function attachApplication({ practice, learning, palette, settings:
       return;
     }
 
-    const saved = storeAttempt(completed);
+    const saved = batchStoreUpdates(() => {
+      const stored = storeAttempt(completed);
 
-    if (practice.sessionKind === 'drill' && training.baseline && training.context?.retest !== false && !completed.failed) {
-      if (training.context) training.context.drillCompleted = valid;
+      if (practice.sessionKind === 'drill' && training.baseline && training.context?.retest !== false && !completed.failed) return stored;
 
-      if (replacing) return;
-      announce(valid ? 'Drill complete. Retest ready.' : 'Drill interrupted. Retest ready.');
-      startRetest();
-
-      return;
-    }
-
-    if (practice.sessionKind === 'practice' || practice.sessionKind === 'daily') {
-
-      if (completed.conditions?.mode === 'code') {
-        training.baseline = null;
-        training.context = null;
-      } else if (valid && !completed.adaptive) {
-      
-        training.baseline = completed.fresh === false ? null : completed;
-        training.context = null;
+      if (practice.sessionKind === 'practice' || practice.sessionKind === 'daily') {
+        if (completed.conditions?.mode === 'code') {
+          training.baseline = null;
+          training.context = null;
+        } else if (valid && !completed.adaptive) {
+          training.baseline = completed.fresh === false ? null : completed;
+          training.context = null;
+        }
       }
-    }
 
-    renderResults(completed, saved);
+      const series = rateShown(completed) ? speedSeries(completed) : null;
+      renderResults(completed, stored, series);
 
-    if (practice.sessionKind === 'retest') {
-      switchView('train');
-      scrollTo(0, 0);
-      renderComparison(training.baseline, completed, saved);
-      $('comparison-status').focus({ preventScroll: true });
+      if (practice.sessionKind === 'retest') {
+        switchView('train');
+        renderComparison(training.baseline, completed, stored);
+
+        return stored;
+      }
+
+      if (practice.sessionKind === 'challenge') ghostResult.finish(completed, valid);
+      switchView('results');
+
+      return { stored, series };
+    }, flushSync);
+
+    if (typeof saved === 'boolean') {
+      if (practice.sessionKind === 'drill' && training.baseline && training.context?.retest !== false && !completed.failed) {
+        if (training.context) training.context.drillCompleted = valid;
+
+        if (replacing) return;
+        announce(valid ? 'Drill complete. Retest ready.' : 'Drill interrupted. Retest ready.');
+        startRetest();
+
+        return;
+      }
+
+      if (practice.sessionKind === 'retest') {
+        scrollTo(0, 0);
+        $('comparison-status').focus({ preventScroll: true });
+
+        return;
+      }
 
       return;
     }
-
-    if (practice.sessionKind === 'challenge') ghostResult.finish(completed, valid);
-
-    switchView('results');
-    renderCard(completed);
 
     if (completed.kind === 'challenge' && ghostResult.race?.local) {
       scrollTo({ top: 0, behavior: 'instant' });
       $('ghost-result-action').focus({ preventScroll: true });
     } else focusResult($(failedDrill(completed) ? 'result-drill' : 'run-again'));
 
+    renderCard(completed, saved.series ?? undefined);
     stopHold = completed.stopped ? now() : null;
   }
 
@@ -1042,8 +1234,8 @@ export async function attachApplication({ practice, learning, palette, settings:
     else target.scrollIntoView({ block: 'start' });
   }
 
-  function renderCard(completed: SealedRun) {
-    if (rateShown(completed)) renderSpeedGraph($('speed-graph'), completed, { animate: true });
+  function renderCard(completed: SealedRun, series?: ReturnType<typeof speedSeries>) {
+    if (rateShown(completed)) renderSpeedGraph($('speed-graph'), completed, { animate: true, series });
   }
 
   function resultHeadline(completed: SealedRun) {
@@ -1086,14 +1278,20 @@ export async function attachApplication({ practice, learning, palette, settings:
   function showResult(completed: SealedRun | null) {
     practice.shownResult = completed;
 
-    if (!completed) flushSync(() => practice.result.publish(null));
+    if (!completed) {
+      const clear = () => practice.result.publish(null);
+
+      if (isBatchingStores()) clear();
+      else flushSync(clear);
+    }
   }
 
-  function renderResults(completed: SealedRun, saved: boolean) {
+  function renderResults(completed: SealedRun, saved: boolean, series?: ReturnType<typeof speedSeries> | null) {
     const replay = completed.summary;
     const counted = completed.status === 'complete';
     showResult(completed);
-    const speed = rateShown(completed) ? formatSpeed(replay.score.wpm) : 'Too quick to time';
+    const showRate = rateShown(completed);
+    const speed = showRate ? formatSpeed(replay.score.wpm) : 'Too quick to time';
     const repeated = repeatedResult(completed);
     const stopped = completed.stopped ? stopReason(completed.stopped) : '';
     const uncounted = counted ? '' : completed.failed ? 'The correction setting ended this run, so it isn’t counted.' : stopped ? [stopped, ', so it isn’t counted.'] : 'Focus or input changed during the run, so it isn’t counted.';
@@ -1101,7 +1299,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     const chars = characterBreakdown(completed, replay);
     const errors = replay.firstAttempts.filter((item) => !item.correct).length;
     const key = conditionKey(completed.conditions);
-    const before = trendRun(completed) && rateShown(completed) ? recentAverage(learning.profile.runs, key, { excluding: completed.id }) : null;
+    const before = trendRun(completed) && showRate ? recentAverage(learning.profile.runs, key, { excluding: completed.id }) : null;
     const mined = evidenceRun(completed);
     const { missed, slow } = mined ? missedAndSlowWords(completed) : { missed: [], slow: [] };
     const words = [...missed, ...slow.map((item) => item.word)];
@@ -1109,25 +1307,30 @@ export async function attachApplication({ practice, learning, palette, settings:
 
     const shareable = challengePayload(completed);
     const best = ghostLaunch.bestFor(completed, shareable);
+    const drillLabel = resultDrillLabel(completed);
+    const traceSeries = showRate ? (series ?? speedSeries(completed)) : null;
 
-    flushSync(() => practice.result.publish({
+    const publishResult = () => practice.result.publish({
       bestWpm: best?.score.wpm ?? null, personalBest: learning.profile.bests[key]?.attemptId === completed.id,
       canShare: Boolean(shareable && shareable.trace.e > 0),
-      id: completed.id, counted, wpm: rateShown(completed) ? replay.score.wpm : null,
+      id: completed.id, counted, wpm: showRate ? replay.score.wpm : null,
       accuracy: replay.score.accuracy, seconds: (replay.elapsedMs / 1000).toFixed(1),
       consistency: consistency(completed, replay) ?? null,
       accuracyTitle: plural(errors, 'first-try error') + ' · final c/i/e/m ' + chars.correct + '/' + chars.incorrect + '/' + chars.extra + '/' + chars.missed,
       versus: before && { change: replay.score.wpm - before.wpm, average: before.wpm },
-      range: rateShown(completed) ? speedRange(speedSeries(completed)) : null,
+      range: traceSeries ? speedRange(traceSeries) : null,
       headline: copyParts(resultHeadline(completed)), conditions: copyParts(describeRun(completed)),
       note: copyParts([uncounted, uncounted && unsaved ? ' ' : '', unsaved]),
-      words: wordHistory(completed, replay).map((item) => ({ ...item, wpm: rateShown(completed) ? item.wpm : null })),
-      practiceWords: words, drillLabel: '',
+      words: wordHistory(completed, replay).map((item) => ({ ...item, wpm: showRate ? item.wpm : null })),
+      practiceWords: words, drillLabel,
       againLabel: completed.kind === 'challenge' && ghostResult.race?.local ? 'New test' : practice.sessionKind === 'daily' ? 'Type it again' : counted && completed.conditions?.mode === 'book' && completed.kind !== 'drill' ? 'Next page' : 'Run again',
-      replay: Boolean(completed.events?.length) && comparableKind(completed.kind), graph: rateShown(completed),
-    }));
-    renderResultDrill(completed);
-    renderDaily();
+      replay: Boolean(completed.events?.length) && comparableKind(completed.kind), graph: showRate,
+    });
+
+    if (isBatchingStores()) publishResult();
+    else flushSync(publishResult);
+
+    if (completed.kind === 'daily' || document.body.dataset.view === 'compete') renderDaily();
     const failure = completed.failed ? (completed.kind === 'drill' ? 'Drill' : 'Run') + ' failed, ' + completed.failed + '. ' : stopped ? plain(stopped) + '. ' : '';
     ghostResult.show(completed.kind === 'challenge');
     renderGhostOffer(completed, shareable);
@@ -1138,7 +1341,7 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   const repeatedResult = (completed: SealedRun | null) => completed?.status === 'complete' && completed.kind === 'test' && completed.fresh === false;
 
-  function renderResultDrill(completed: SealedRun) {
+  function resultDrillLabel(completed: SealedRun) {
     const counted = completed.status === 'complete';
     const compared = comparableKind(completed.kind) || completed.kind === 'missed';
     let label = '';
@@ -1154,9 +1357,18 @@ export async function attachApplication({ practice, learning, palette, settings:
       practice.commands.drill = () => startDrill(recommendation);
     }
 
+    return label;
+  }
+
+  function renderResultDrill(completed: SealedRun) {
+    const label = resultDrillLabel(completed);
     const current = practice.result.getSnapshot();
 
-    if (current) flushSync(() => practice.result.publish({ ...current, drillLabel: label }));
+    if (!current || current.drillLabel === label) return;
+    const apply = () => practice.result.publish({ ...current, drillLabel: label });
+
+    if (isBatchingStores()) apply();
+    else flushSync(apply);
   }
 
   function switchView(view: AppView) {
@@ -1167,8 +1379,10 @@ export async function attachApplication({ practice, learning, palette, settings:
     navigation.show(view);
     setRunning(false);
     syncRules();
-  
-    updateGlides();
+
+    const practicePair = (previous === 'practice' && view === 'results') || (previous === 'results' && view === 'practice');
+
+    if (previous !== view && !practicePair) updateGlides();
 
     if (view === 'progress') renderHistory();
   
@@ -1227,8 +1441,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     if (practice.attempt?.status !== 'running' || practice.attempt.interrupted) return;
     practice.attempt.interrupted = true;
     practice.attempt.events.push({ type: 'focus-lost', offsetMs: offsetFor() });
-    $('typing-status').className = 'badge badge-warning';
-    $('typing-status').textContent = 'Interrupted';
+    setTypingStatus('Interrupted', 'badge badge-warning');
     showInputNotice('primary', message, { sticky: true });
   }
 
@@ -1279,7 +1492,16 @@ export async function attachApplication({ practice, learning, palette, settings:
     flushSync(() => learning.progress.pairs.publish(source ? bigramChips(summarizePatterns(learning.profile.attempts, 20, source)) : { friction: [], flow: [] }));
   }
 
-  function renderHistory() { drawHistory(); renderPairs(); }
+  function renderHistory() {
+    drawHistory();
+    renderPairs();
+
+    if (!books && learning.profile.runs.some((run) => isRecord(run.conditions) && run.conditions.mode === 'book')) {
+      void loadPassages('book')?.then(() => {
+        if (!lifetime.signal.aborted && document.body.dataset.view === 'progress') drawHistory();
+      }, () => announce('Book page numbers could not load.'));
+    }
+  }
 
   function renderWeek() { drawWeek(); renderPairs(); }
 
@@ -1475,7 +1697,7 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   function bindAccount() {
     runSession.configure({ durationMs: sessionDurationMs, tick: () => updateLive(), startFx: (stamp) => primaryFx.ghost.run(stamp), started() {
-      setRunning(true); setCustomLengthError(''); $('typing-status').innerHTML = '<span class="status-dot" aria-hidden="true"></span>In progress';
+      markRunStarted(); setCustomLengthError(''); setTypingStatus('In progress', 'badge badge-info', true);
     } });
     recording.configure(showBest);
     learning.progress.commands.clear = historyClear.open;
@@ -1901,7 +2123,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     document.addEventListener('pointermove', (event) => {
       const moved = pointer ? Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) : 0;
 
-      if (!pointer || document.body.dataset.running !== 'true' || moved > 4) pointer = { x: event.clientX, y: event.clientY };
+      if (!pointer || !chromeHidden || moved > 4) pointer = { x: event.clientX, y: event.clientY };
 
       if (moved > 4) showChrome(true);
     }, { signal: lifetime.signal });
@@ -2339,7 +2561,7 @@ export async function attachApplication({ practice, learning, palette, settings:
           { group: 'account', label: 'sign in…', keywords: 'log in login account', run: () => openAccountDialog('signin') },
           { group: 'account', label: 'continue with Google', keywords: 'sign in log in login google', run: () => accounts.google() },
         ]),
-      { group: 'help', label: 'keybindings…', keywords: 'settings shortcuts restart keyboard', run: () => { settingsView.open('shortcuts', $('palette-trigger')); $('keybinding-restart').focus(); } },
+      { group: 'help', label: 'keybindings…', keywords: 'settings shortcuts restart keyboard', run: async () => { if (await settingsView.open('shortcuts', $('palette-trigger'))) $('keybinding-restart').focus(); } },
       { group: 'help', label: 'suggest a feature…', keywords: 'feedback idea request feature', run: openSuggest },
       { group: 'local data', label: 'clear local history…', keywords: 'delete reset erase', disabled: !hasAnyHistory(), run: () => { navigate('progress'); $('clear-history').click(); } },
     ];
@@ -2456,7 +2678,7 @@ export async function attachApplication({ practice, learning, palette, settings:
   navigation.platform(isMac);
 
   compose.configure({
-    playKeySound: (outcome) => sounds.play(outcome),
+    playKeySound: (outcome, key) => sounds.play(outcome, key),
     setRunning, announce, uid,
     signedIn: () => Boolean(accounts.session),
     save(record) {
@@ -2517,10 +2739,6 @@ export async function attachApplication({ practice, learning, palette, settings:
   renderAccount();
 
   setRunning(false);
-
-  renderHistory();
-
-  renderDaily();
 
   async function openDuel() {
     const hash = location.hash;
@@ -2639,8 +2857,11 @@ export async function attachApplication({ practice, learning, palette, settings:
   }, 30000);
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) { renderDaily(); friendsBoard.rollover(); refreshGoalDay(); }
+    if (document.hidden) flushRunCountsSave();
+    else { renderDaily(); friendsBoard.rollover(); refreshGoalDay(); }
   }, { signal: lifetime.signal });
+
+  window.addEventListener('pagehide', flushRunCountsSave, { signal: lifetime.signal });
 
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
     Promise.resolve(navigator.serviceWorker.register('/sw.js')).catch(() => {});
@@ -2648,6 +2869,7 @@ export async function attachApplication({ practice, learning, palette, settings:
 
   return {
     async dispose() {
+      flushRunCountsSave();
       lifetime.dispose();
       stopSequence();
       typingHost.dispose();

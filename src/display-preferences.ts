@@ -112,9 +112,13 @@ export function createDisplayPreferences({ learning, practice, sync, settings, t
   const tapeLayout = () => String(learning.preferences.tape && practice.sessionKind !== 'challenge');
 
   function syncLayout() {
-    if (document.body.dataset.tape !== tapeLayout() || document.body.dataset.fontSize !== String(learning.preferences.fontSize)) ports.restorePassage();
-    document.body.dataset.fontSize = String(learning.preferences.fontSize);
-    document.body.dataset.tape = tapeLayout();
+    const nextFont = String(learning.preferences.fontSize);
+    const nextTape = tapeLayout();
+
+    if (document.body.dataset.tape === nextTape && document.body.dataset.fontSize === nextFont) return;
+    ports.restorePassage();
+    document.body.dataset.fontSize = nextFont;
+    document.body.dataset.tape = nextTape;
     ports.typingRelayout();
   }
 

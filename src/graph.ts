@@ -230,8 +230,7 @@ function trace(container: HTMLElement, { durationS, low, high, animate }: { dura
   return { svg, ink, x, y, left: 0, right: width, top: 0, bottom: floor };
 }
 
-export function renderSpeedGraph(container: HTMLElement, attempt: ReplaySource & Pick<Attempt, 'summary'>, { animate = true } = {}) {
-  const series = speedSeries(attempt);
+export function renderSpeedGraph(container: HTMLElement, attempt: ReplaySource & Pick<Attempt, 'summary'>, { animate = true, series = speedSeries(attempt) }: { animate?: boolean; series?: ReturnType<typeof speedSeries> } = {}) {
   const averageWpm = attempt?.summary?.score?.wpm ?? 0;
   // Described even while hidden and undrawn, so the label always reads in the unit on screen.
   container.setAttribute('aria-label', describeSeries(series, averageWpm));
@@ -364,19 +363,26 @@ function scrub(container: HTMLElement, chart: Plot | null, stops: ScrubStop[], k
   container.append(readout);
   const xs = stops.map((stop) => stop.x);
   const longest = stops.reduce((most, stop) => (stop.text.length > most.length ? stop.text : most), '');
-  readout.textContent = longest;
-  const perCharacter = readout.scrollWidth / Math.max(1, longest.length);
-  readout.textContent = '';
   readout.style.setProperty('--scrub-y', `${chart.bottom + 2}px`);
   const width = Number(svg.getAttribute('width'));
-  const room = Math.floor((width - 2) / Math.max(1, perCharacter));
-  const texts = stops.map((stop) => (stop.text.length > room && stop.fit ? stop.fit(room) : stop.text));
+  let texts: string[] | null = null;
+  let lefts: string[] | null = null;
 
-  const lefts = texts.map((text, index) => {
-    const wide = Math.min(width, Math.ceil(perCharacter * text.length) + 1);
+  // Measure the readout font lazily on first scrub so initial results paint never forces a second layout.
+  function measureReadouts() {
+    if (texts && lefts) return;
+    readout.textContent = longest;
+    const perCharacter = readout.scrollWidth / Math.max(1, longest.length);
+    readout.textContent = '';
+    const room = Math.floor((width - 2) / Math.max(1, perCharacter));
+    texts = stops.map((stop) => (stop.text.length > room && stop.fit ? stop.fit(room) : stop.text));
 
-    return Math.max(0, Math.min(width - wide, indexed(stops, index).x - wide / 2)).toFixed(1);
-  });
+    lefts = texts.map((text, index) => {
+      const wide = Math.min(width, Math.ceil(perCharacter * text.length) + 1);
+
+      return Math.max(0, Math.min(width - wide, indexed(stops, index).x - wide / 2)).toFixed(1);
+    });
+  }
 
   let origin = Number.NaN;
   let active = -1;
@@ -395,6 +401,7 @@ function scrub(container: HTMLElement, chart: Plot | null, stops: ScrubStop[], k
       return;
     }
 
+    measureReadouts();
     container.dataset.scrubbing = '';
     const x = stop.x.toFixed(1);
     hair.setAttribute('x1', x);
@@ -407,8 +414,8 @@ function scrub(container: HTMLElement, chart: Plot | null, stops: ScrubStop[], k
       dot.setAttribute('cx', x);
       dot.setAttribute('cy', y.toFixed(1));
     });
-    readout.style.setProperty('--scrub-x', `${lefts[index]}px`);
-    readout.textContent = texts[index] ?? stop.text;
+    readout.style.setProperty('--scrub-x', `${lefts?.[index] ?? '0'}px`);
+    readout.textContent = texts?.[index] ?? stop.text;
     container.setAttribute('aria-valuenow', String(index));
     container.setAttribute('aria-valuetext', stop.text);
   }

@@ -2,7 +2,7 @@ import { flushSync } from 'react-dom';
 import { at as indexed, hasKey, isRecord } from './domain-values.js';
 import { isScoredRun } from './domain-history.js';
 import type { AnalysisRun, HistoricalRun, HistoricalLoop, HistoricalTrace, ScoredRun } from './profile-types.js';
-import { bookName } from './books.js';
+import { bookName } from './passage-options.js';
 import { dayKey, filterRuns, minutesByDay, periodWindow, practiceRun, shapeOf, testShapes, conditionLabels } from './insights.js';
 import type { ConditionLabelSource } from './insights.js';
 import { lessonsStarted } from './lessons.js';

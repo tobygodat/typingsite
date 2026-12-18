@@ -20,18 +20,34 @@ export function normalizeCaretGlide(value: unknown) {
   return Math.min(CARET_GLIDE.max, Math.max(CARET_GLIDE.min, stepped));
 }
 
-// The Spring caret: a critically damped spring, so a burst of keys carries one motion from letter to
-// letter with no overshoot. omega is its natural frequency, per second; a key's step comes within
-// `settle` px of its letter in about 0.25 s. A spring still moving after maxSettleMs since its target
-// last changed is placed on the letter, so it never runs on.
+// The Spring caret: a critically damped spring, so a burst of keys carries one smooth motion from
+// letter to letter with no overshoot. omega is its natural frequency, per second. A spring still
+// moving after maxSettleMs since its target last changed is placed on the letter, so it never runs on.
 export const CARET_SPRING = { omega: 38, settle: 0.1, settleSpeed: 2, maxSettleMs: 300 } as const;
 
 export interface SpringState { x: number; v: number }
 
-// At 150 wpm (80 ms between keys) shorten the tail of each step. A pause
-// restores the slower glide without changing the user's motion preference.
+// Single keys and medium-speed typing glide with a fluid, Monkeytype-like ease-out (omega 26);
+// only fast bursts (>110 wpm, <110 ms between keys) tighten smoothly up to omega 56 so the caret
+// stays right on the typist's fingertips without ever feeling stiff at relaxed speeds.
 export function typingFrequency(intervalMs: number) {
-  return CARET_SPRING.omega + 22 * Math.max(0, Math.min(1, (180 - intervalMs) / 100));
+  return 26 + 30 * Math.max(0, Math.min(1, (110 - intervalMs) / 65));
+}
+
+// Preserve forward momentum across fast bursts (C1 continuity, never overshooting) while giving
+// relaxed/single-key steps and Backspace reversals a smooth ease-out lift (0.65 * gap * omega)
+// so each letter glides fluidly into place instead of hesitating or snapping rigidly.
+export function springVelocity(x: number, v: number, target: number, omega: number) {
+  const gap = target - x;
+
+  if (!gap) return 0;
+  const dir = Math.sign(gap);
+  const aligned = dir * v;
+  const lift = Math.abs(gap) * omega * 0.65;
+
+  if (aligned > 0) return dir * Math.min(Math.abs(gap) * omega, Math.max(aligned, lift));
+
+  return dir * lift;
 }
 
 // The exact solution of the critically damped spring over dtS seconds, not a numerical step, so any

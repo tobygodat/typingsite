@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { createStore } from './store.js';
+import { createStore, isBatchingStores } from './store.js';
 import { CORPUS_VERSION, conditionKey } from './typing.js';
 import type { Conditions } from './typing.js';
 import { dailyPassage, validRun } from './insights.js';
@@ -50,7 +50,11 @@ export function createDailyChallenge(learning: LearningStore) {
       const rows = [...completed].reverse().slice(0, 30).map((run) => ({ id: run.id, wpm: run.score.wpm, accuracy: run.score.accuracy,
         detail: `${run.challengeDate} · ${(run.firstDailyAttempt ?? run.fresh) ? 'first attempt' : 'repeat attempt'}${run.firstDailyAttempt && !run.fresh ? ' · previously displayed passage' : ''} · ${currentPorts.inputLabel(run.conditions)}` }));
 
-      flushSync(() => view.publish({ date: `${daily.day} · english · resets at 00:00 UTC`, tile: dailyTileLine(daily.day, Boolean(best)), status, rows }));
+      const next = { date: `${daily.day} · english · resets at 00:00 UTC`, tile: dailyTileLine(daily.day, Boolean(best)), status, rows };
+      const apply = () => view.publish(next);
+
+      if (isBatchingStores()) apply();
+      else flushSync(apply);
     },
   };
 }

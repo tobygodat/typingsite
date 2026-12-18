@@ -36,6 +36,15 @@ export function createSettings() {
   const choices = new Map<SettingId, (value: string) => void>();
   const view = createStore<SettingsView>({ category: 'appearance', selected: {}, disabled: {}, presentation: { slide: false, standard: false, rules: '', quickEnd: '', volume: 50, soundOff: true, caretGlide: CARET_GLIDE.default, glideOff: false } });
 
+  function open(next = view.getSnapshot().category, from: Element | null = document.activeElement) {
+    if (!host) return false;
+    category(next);
+    document.body.dataset.settingsOpen = 'true';
+    host.open(next, from);
+
+    return true;
+  }
+
   function select(id: SettingId, value: string | number | boolean) {
     const current = view.getSnapshot();
     const selected = String(value);
@@ -72,12 +81,9 @@ export function createSettings() {
     },
     onSetting(id: SettingId, choose: (value: string) => void) { choices.set(id, choose); },
     choose(id: SettingId, value: string) { select(id, value); choices.get(id)?.(value); },
-    open(next = view.getSnapshot().category, from?: Element | null) {
-      category(next);
-      host?.open(next, from);
-    },
-    close() { host?.close(); },
-    closed() { stopRecording(); },
+    open,
+    close() { delete document.body.dataset.settingsOpen; host?.close(); },
+    closed() { delete document.body.dataset.settingsOpen; stopRecording(); },
     configure(stop: () => void) { stopRecording = stop; },
     attach(next: SettingsHost) {
       host = next;

@@ -27,6 +27,7 @@ export function createWallpaperLayer({ layer, surfaces, reading }: WallpaperLaye
   let disposed = false;
   let rendering: AbortController | null = null;
   let source: Source | null = null;
+  let anyHalo = false;
   const probe = layer.appendChild(document.createElement('i'));
   const [, swatch] = wallpaperCanvas(1, 1);
 
@@ -99,11 +100,37 @@ export function createWallpaperLayer({ layer, surfaces, reading }: WallpaperLaye
   // would take a letter, a mistyped letter on its tint or the accent (the running clock, the caret) below the
   // text floor: the style, tint, blur, opacity, height and mid-run dim all count, and the worst pixel under each
   // region decides it. Checked when one of those, the theme or the layout changes, never per keystroke.
+  function clearHalo() {
+    if (!anyHalo) return;
+
+    for (const node of reading) delete node.dataset.halo;
+    anyHalo = false;
+  }
+
   function halo() {
     const pixels = source;
 
-    const strength = layer.hidden || layer.dataset.shown === undefined || !pixels ? 0
-      : (look.opacity / 100) * (document.body.dataset.running === 'true' ? parseFloat(getComputedStyle(layer).getPropertyValue('--wallpaper-dim')) : 1);
+    if (!pixels || layer.hidden || layer.dataset.shown === undefined || look.opacity <= 0) {
+      clearHalo();
+
+      return;
+    }
+
+    const strength = (look.opacity / 100) * (document.body.dataset.running === 'true' ? parseFloat(getComputedStyle(layer).getPropertyValue('--wallpaper-dim')) : 1);
+
+    if (strength <= 0) {
+      clearHalo();
+
+      return;
+    }
+
+    if (strength <= 0) {
+      for (const node of reading) {
+        if ('halo' in node.dataset) delete node.dataset.halo;
+      }
+
+      return;
+    }
 
     const height = layer.getBoundingClientRect().height;
 
@@ -137,6 +164,8 @@ export function createWallpaperLayer({ layer, surfaces, reading }: WallpaperLaye
       return [fit, (width - pixels.width * fit) / 2 - 2 * look.blur, (tall - pixels.height * fit) / 2 - 2 * look.blur];
     })();
 
+    let hasHalo = false;
+
     for (const node of reading) {
       const rect = node.getBoundingClientRect();
       const alpha = rect.height ? strength * fade(rect.top) : 0;
@@ -167,13 +196,20 @@ export function createWallpaperLayer({ layer, surfaces, reading }: WallpaperLaye
         }
       }
 
-      if (readable) delete node.dataset.halo;
-      else node.dataset.halo = '';
+      if (readable) {
+        if ('halo' in node.dataset) delete node.dataset.halo;
+      } else {
+        if (!('halo' in node.dataset)) node.dataset.halo = '';
+        hasHalo = true;
+      }
     }
+
+    anyHalo = hasHalo;
   }
 
 
   function measure(): void {
+    if (!image && !anyHalo) return;
     const surface = surfaces.map((node) => node.getBoundingClientRect()).find((rect) => rect.height);
 
     if (surface) layer.style.setProperty('--wallpaper-top', `${surface.top}px`);
@@ -185,6 +221,8 @@ export function createWallpaperLayer({ layer, surfaces, reading }: WallpaperLaye
   for (const node of [...surfaces, ...reading]) observer.observe(node);
 
   const changed: MutationCallback = (records) => {
+    if (!source && !anyHalo) return;
+
     if (records.some((record) => record.target instanceof Element && record.attributeName && record.target.getAttribute(record.attributeName) !== record.oldValue)) halo();
   };
 
@@ -212,9 +250,12 @@ export function createWallpaperLayer({ layer, surfaces, reading }: WallpaperLaye
       rendering?.abort();
       apply();
 
-      if (image) { draw();
+      if (image) {
+        measure();
+        draw();
 
- return; }
+        return;
+      }
 
       source = null;
       halo();
@@ -249,6 +290,7 @@ export function createWallpaperLayer({ layer, surfaces, reading }: WallpaperLaye
       layer.style.removeProperty('--wallpaper-image');
 
       for (const node of reading) delete node.dataset.halo;
+      anyHalo = false;
     },
   };
 }

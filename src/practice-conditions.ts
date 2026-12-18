@@ -1,7 +1,7 @@
 import type { LearningStore } from './learning-store.js';
 import type { Conditions, InputClass, Minimums } from './typing.js';
 import { CORPUS_VERSION, METRIC_VERSION, standardConditions, withWordFlow } from './typing.js';
-import { BOOK_VERSION } from './books.js';
+import { BOOK_VERSION } from './passage-options.js';
 import { DEFAULT_LAYOUT } from './layouts.js';
 import { LESSONS } from './lessons.js';
 

@@ -2,7 +2,7 @@ import { Icon } from './icon.js';
 import { PracticeIntro, PracticeBest, PracticeEgg } from './practice-intro.js';
 import { GhostResult } from './ghost-result.js';
 import { GhostOffer } from './ghost-offer.js';
-import { useSyncExternalStore } from 'react';
+import { memo, useSyncExternalStore } from 'react';
 import { bindingLabel, ariaShortcuts } from './keybindings.js';
 import { CustomTextEditor, ManualTargetEditor } from './practice-editors.js';
 import { PracticeKeyboard } from './practice-keyboard.js';
@@ -30,6 +30,95 @@ import { ResultsCard } from './results-card.js';
 function Wordmark() {
   return <><svg className="brand-mark" aria-hidden="true" width="34" height="33" viewBox="0 0 34 33" fill="currentColor"><g transform="translate(8 0) skewX(-16)"><rect x="0" y="13" width="6.5" height="16" rx="2.5"/><rect x="9.5" y="4" width="6.5" height="25" rx="2.5"/><rect x="19" y="8" width="6.5" height="21" rx="2.5"/></g></svg><span className="brand-word">stilltype</span></>;
 }
+
+const MemoCustomTextEditor = memo(CustomTextEditor);
+const MemoManualTargetEditor = memo(ManualTargetEditor);
+const MemoTypingSurface = memo(TypingSurface);
+const MemoPracticeKeyboard = memo(PracticeKeyboard);
+const MemoAccountMenu = memo(AccountMenu);
+const MemoInbox = memo(Inbox);
+
+const MemoPracticeControls = memo(function MemoPracticeControls({ practice, quoteFilters, lengthEditor, displayedUnits }: Pick<Application, 'practice' | 'quoteFilters' | 'lengthEditor' | 'displayedUnits'>) {
+  useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
+
+  return <PracticeControls practice={practice} quoteFilters={quoteFilters} lengthEditor={lengthEditor} />;
+});
+
+const MemoPracticeIntro = memo(function MemoPracticeIntro({ practice, displayedUnits }: Pick<Application, 'practice' | 'displayedUnits'>) {
+  useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
+
+  return <PracticeIntro practice={practice} />;
+});
+
+const MemoPracticeResult = memo(function MemoPracticeResult({ practice, ghostResult, ghostOffer, displayedUnits }: Pick<Application, 'practice' | 'ghostResult' | 'ghostOffer' | 'displayedUnits'>) {
+  useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
+
+  return <div id="practice-result" className="results-layout practice-result">
+    <GhostResult controller={ghostResult} />
+    <ResultsCard practice={practice} />
+
+    <div id="result-more" className="result-more">
+      <GhostOffer controller={ghostOffer} />
+    </div>
+  </div>;
+});
+
+const MemoComposeSurface = memo(function MemoComposeSurface({ compose, visible, displayedUnits }: Pick<Application, 'compose' | 'displayedUnits'> & { visible: boolean }) {
+  useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
+
+  return <ComposeSurface compose={compose} visible={visible} />;
+});
+
+const AppScreens = memo(function AppScreens({ shown, practice, learning, onlineRace, friendsBoard, challenge, displayedUnits }: Pick<Application, 'practice' | 'learning' | 'onlineRace' | 'friendsBoard' | 'challenge' | 'displayedUnits'> & { shown: string }) {
+  useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
+
+  return <>
+    <TrainScreen learning={learning} visible={shown === 'train'} />
+
+    <LearnScreen keyboard={practice.keyboard} learning={learning} visible={shown === 'learn'} />
+
+    <ProgressScreen learning={learning} visible={shown === 'progress'} />
+
+    <ChallengeScreen practice={practice} onlineRace={onlineRace} friendsBoard={friendsBoard} local={challenge.local} daily={challenge.daily} visible={shown === 'compete'} />
+  </>;
+});
+
+const AppDialogs = memo(function AppDialogs({ practice, palette, settings, themeEditor, wallpaper, accounts, deletion, inbox, suggestion, importing, release, historyClear, displayedUnits }: Pick<Application, 'practice' | 'palette' | 'settings' | 'themeEditor' | 'wallpaper' | 'accounts' | 'deletion' | 'inbox' | 'suggestion' | 'importing' | 'release' | 'historyClear' | 'displayedUnits'>) {
+  useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
+
+  return <>
+    <Palette palette={palette} />
+
+    <ReplayDialog controller={practice.replay} />
+
+    <HistoryClearDialog controller={historyClear} />
+
+    <DeleteAccountDialog controller={deletion} />
+
+    <AccountDialog controller={accounts} />
+
+    <SuggestionDialog controller={suggestion} />
+
+    <ReleaseDialog controller={release} />
+
+    <SettingsDialog controller={settings} themeEditor={themeEditor} wallpaper={wallpaper} accounts={accounts} importing={importing} />
+
+    <ImportDialog controller={importing} />
+
+    <HistoryToast controller={historyClear} />
+
+    <AccountToast controller={accounts} />
+
+    <div id="egg-toast" className="toast egg-toast" role="status" hidden>
+      <span className="ghost-mark" aria-hidden="true"></span>
+      <PracticeEgg practice={practice} />
+    </div>
+
+    <SuggestionToast controller={suggestion} />
+
+    <ChallengeToast controller={inbox} />
+  </>;
+});
 
 export function App({ practice, learning, palette, settings, compose, quoteFilters, themeEditor, wallpaper, accounts, deletion, inbox, friendsBoard, suggestion, importing, release, historyClear, onlineRace, editors, lengthEditor, challenge, navigation, ghostOffer, ghostResult, displayedUnits }: Application) {
   useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
@@ -96,8 +185,8 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
 
       <div className="corner">
         <RankPill controller={challenge.quick} onChallenge={() => { navigation.go('compete'); document.getElementById('quick-match-heading')?.focus(); }} />
-        <Inbox controller={inbox} />
-        <AccountMenu controller={accounts} />
+        <MemoInbox controller={inbox} />
+        <MemoAccountMenu controller={accounts} />
       </div>
 
       {footerInSideBar && footer}
@@ -105,23 +194,23 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
 
     <main id="main-content">
       <section id="typing-screen" className="screen typing-screen" data-screen="practice" data-session={kind} aria-labelledby="session-title" hidden={shown !== 'practice'}>
-        <PracticeControls practice={practice} quoteFilters={quoteFilters} lengthEditor={lengthEditor} />
+        <MemoPracticeControls practice={practice} quoteFilters={quoteFilters} lengthEditor={lengthEditor} displayedUnits={displayedUnits} />
 
-        <CustomTextEditor controller={editors} />
-        <ManualTargetEditor controller={editors} />
+        <MemoCustomTextEditor controller={editors} />
+        <MemoManualTargetEditor controller={editors} />
 
         <form id="typing-form" className="typing-form" autoComplete="off" hidden={composing}>
           <div className="measure-row">
-            <PracticeIntro practice={practice} />
+            <MemoPracticeIntro practice={practice} displayedUnits={displayedUnits} />
           </div>
 
-          <TypingSurface practice={practice} />
+          <MemoTypingSurface practice={practice} />
 
           <div id="progress-track" className="progress-line" role="progressbar" aria-label="Test progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} aria-valuetext="Not started">
             <span id="progress-bar"></span>
           </div>
 
-          <PracticeKeyboard controller={practice.keyboard} />
+          <MemoPracticeKeyboard controller={practice.keyboard} />
 
           <div className="typing-footer">
             <div className="input-help-slot">
@@ -137,16 +226,9 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
           </div>
         </form>
 
-        <div id="practice-result" className="results-layout practice-result">
-          <GhostResult controller={ghostResult} />
-          <ResultsCard practice={practice} />
+        <MemoPracticeResult practice={practice} ghostResult={ghostResult} ghostOffer={ghostOffer} displayedUnits={displayedUnits} />
 
-          <div id="result-more" className="result-more">
-            <GhostOffer controller={ghostOffer} />
-          </div>
-        </div>
-
-        <ComposeSurface compose={compose} visible={composing} />
+        <MemoComposeSurface compose={compose} visible={composing} displayedUnits={displayedUnits} />
 
         <div className="shortcut-row key-hint" aria-hidden="true">
           <span className="compose-shortcut"><kbd className="mod-key">{view.mac ? '⌘' : 'ctrl'}</kbd><kbd>enter</kbd> done</span>
@@ -155,13 +237,7 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
         </div>
       </section>
 
-      <TrainScreen learning={learning} visible={shown === 'train'} />
-
-      <LearnScreen keyboard={practice.keyboard} learning={learning} visible={shown === 'learn'} />
-
-      <ProgressScreen learning={learning} visible={shown === 'progress'} />
-
-      <ChallengeScreen practice={practice} onlineRace={onlineRace} friendsBoard={friendsBoard} local={challenge.local} daily={challenge.daily} visible={shown === 'compete'} />
+      <AppScreens shown={shown} practice={practice} learning={learning} onlineRace={onlineRace} friendsBoard={friendsBoard} challenge={challenge} displayedUnits={displayedUnits} />
     </main>
 
     {!footerInSideBar && footer}
@@ -169,36 +245,7 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
 
   <button id="exit-focus" className="btn btn-secondary exit-focus" type="button" onClick={() => navigation.exitFocus()} aria-keyshortcuts={ariaShortcuts(view.keys.exitFocus) || undefined}><kbd id="exit-focus-hint" className="key-hint">{bindingLabel(view.keys.exitFocus)}</kbd> exit focus</button>
 
-  <Palette palette={palette} />
-
-  <ReplayDialog controller={practice.replay} />
-
-  <HistoryClearDialog controller={historyClear} />
-
-  <DeleteAccountDialog controller={deletion} />
-
-  <AccountDialog controller={accounts} />
-
-  <SuggestionDialog controller={suggestion} />
-
-  <ReleaseDialog controller={release} />
-
-  <SettingsDialog controller={settings} themeEditor={themeEditor} wallpaper={wallpaper} accounts={accounts} importing={importing} />
-
-  <ImportDialog controller={importing} />
-
-  <HistoryToast controller={historyClear} />
-
-  <AccountToast controller={accounts} />
-
-  <div id="egg-toast" className="toast egg-toast" role="status" hidden>
-    <span className="ghost-mark" aria-hidden="true"></span>
-    <PracticeEgg practice={practice} />
-  </div>
-
-  <SuggestionToast controller={suggestion} />
-
-  <ChallengeToast controller={inbox} />
+  <AppDialogs practice={practice} palette={palette} settings={settings} themeEditor={themeEditor} wallpaper={wallpaper} accounts={accounts} deletion={deletion} inbox={inbox} suggestion={suggestion} importing={importing} release={release} historyClear={historyClear} displayedUnits={displayedUnits} />
 
   <div id="announcement" className="sr-only" role="status" aria-live="polite"></div>
 
