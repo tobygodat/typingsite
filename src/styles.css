@@ -2478,9 +2478,6 @@ body[data-tape="true"] #text-display { white-space: pre; overflow-wrap: normal; 
 body[data-tape="true"] #text-display > .passage-spacer { display: inline-block; height: 0; }
 
 .char { position: relative; }
-body[data-session="practice"] #text-display .word-current:first-child > .current:first-child {
-  color: color-mix(in srgb, var(--text) 25%, var(--untyped));
-}
 .char.correct { color: var(--text); }
 
 /* Colour plus a tint, so a miss never depends on colour alone. */
