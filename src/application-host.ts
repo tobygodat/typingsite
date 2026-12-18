@@ -78,6 +78,8 @@ import { boardColumn, boardCurrent, optOutPending } from './friends-board.js';
 import { forgetRace, listRaceInvites } from './multiplayer.js';
 import { DUEL_PREFIX, ghostLink, readGhostLink } from './ghost-link.js';
 import { challengePayload, listChallenges } from './ghost-race.js';
+import { ghostPointsMetrics, rollingAttemptMetrics } from './arena-telemetry.js';
+import type { ArenaTelemetry } from './arena-sim.js';
 import { FOCUSES } from './learner.js';
 import { CORRECTION_LABELS, correctionLabel, dayKey, recordPracticeTime, comparableKind, evidenceRun, missedAndSlowWords, practiceTextConditions, recentAverage, recurringMissedWords, trendRun } from './insights.js';
 import { formatSpeed, showSpeed, speedFigure } from './units.js';
@@ -88,7 +90,7 @@ import {
 import { DARK_THEMES, LIGHT_THEMES, themeName } from './themes.js';
 import { DRILL_LENGTHS, MIN_ACCURACY_OPTIONS, MIN_WPM_OPTIONS, emptyProfile, normalizeProfile, preferencesInUse, profileDefaults, uid, validPreferences } from './profile.js';
 
-export async function attachApplication({ practice, learning, palette, settings: settingsView, compose, quoteFilters, challenge, themeEditor, wallpaper, accounts, sync, deletion, inbox, friendsBoard, suggestion, importing, release, historyClear, recording, practiceRun: runSession, onlineRace, editors, lengthEditor, training, navigation, ghostOffer, ghostResult, displayedUnits }: Application) {
+export async function attachApplication({ practice, learning, palette, settings: settingsView, compose, quoteFilters, challenge, themeEditor, wallpaper, accounts, sync, deletion, inbox, friendsBoard, suggestion, importing, release, historyClear, recording, practiceRun: runSession, onlineRace, editors, lengthEditor, training, navigation, ghostOffer, ghostResult, ghostArena, displayedUnits }: Application) {
   startPageWork();
   const lifetime = createApplicationLifetime();
   const glides = createControlGlides(lifetime);
@@ -280,6 +282,36 @@ export async function attachApplication({ practice, learning, palette, settings:
   const renderTrain = trainingResults.render;
 
   ghostResult.configure({ announce, repeat: () => resetSession('challenge', { focus: true }) });
+  ghostArena.configure((): ArenaTelemetry => {
+    const ghost = ghostResult.race;
+    const attempt = practice.attempt;
+
+    if (practice.sessionKind !== 'challenge' || !ghost || !attempt) {
+      return { phase: 'waiting', elapsedMs: 0, fighters: [] };
+    }
+
+    const elapsedMs = practice.startTime !== null ? Math.max(0, performance.now() - practice.startTime) : 0;
+    const phase = attempt.status === 'complete' ? 'finished' : practice.startTime !== null ? 'racing' : 'waiting';
+    const mine = rollingAttemptMetrics(attempt, elapsedMs);
+    const theirs = ghostPointsMetrics(ghost.points, attempt.text.length, elapsedMs, ghost.sender.accuracy);
+    const ghostFinished = ghost.points.length > 0 && elapsedMs >= (ghost.points.at(-1)?.[0] ?? 0);
+
+    return {
+      phase,
+      elapsedMs,
+      fighters: [
+        { id: 'slot-1', slot: 1, name: 'You', isSelf: true, connected: true, ready: true, finished: attempt.status === 'complete', left: false, progress: mine.progress, wpm: mine.wpm, accuracy: mine.accuracy, errorPulse: mine.mistakes },
+        { id: 'slot-2', slot: 2, name: ghost.local === 'best' ? 'Best' : (ghost.name || 'Ghost'), isSelf: false, connected: true, ready: true, finished: ghostFinished, left: false, progress: theirs.progress, wpm: theirs.wpm, accuracy: theirs.accuracy },
+      ],
+    };
+  });
+
+  function syncGhostArena(reset = false) {
+    const ghost = ghostResult.race;
+    const active = Boolean(learning.preferences.arenaMode) && practice.sessionKind === 'challenge' && Boolean(ghost);
+    const seed = ghost ? `${ghost.id || ghost.name}:${practice.attempt?.id || 'ghost'}` : 'ghost';
+    ghostArena.sync({ visible: active, seed, reset });
+  }
 
   const ghostLaunch = createGhostLaunch(accounts, onlineRace, inbox, training, ghostResult, learning, {
     context: raceContext, running: () => runInProgress(), beforeStart() {
@@ -575,6 +607,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     if (highlightChanged) relayoutText();
     applyTypingMotion();
     document.body.dataset.tapePreference = String(learning.preferences.tape);
+    document.body.dataset.arenaMode = String(learning.preferences.arenaMode);
     document.body.dataset.liveMetrics = String(learning.preferences.liveMetrics);
     document.body.dataset.keyboard = String(learning.preferences.keyboard);
     document.body.dataset.focusMode = String(learning.preferences.focusMode);
@@ -594,6 +627,10 @@ export async function attachApplication({ practice, learning, palette, settings:
     selectSetting('correction-select', learning.preferences.correction);
     selectSetting('focus-toggle', String(learning.preferences.focusMode));
     selectSetting('tape-toggle', learning.preferences.tape);
+    selectSetting('arena-toggle', learning.preferences.arenaMode);
+    onlineRace.setArenaMode(Boolean(learning.preferences.arenaMode));
+    challenge.review.setArenaMode(Boolean(learning.preferences.arenaMode));
+    syncGhostArena();
     selectSetting('navigation-select', learning.preferences.navigation);
     renderKeyboard();
     applySoundPreferences();
@@ -968,6 +1005,8 @@ export async function attachApplication({ practice, learning, palette, settings:
       $('ghost-gap').textContent = '';
       primaryFx.ghost.replay(requireGhost().points);
     }
+
+    syncGhostArena(kind === 'challenge');
 
     armPace();
     renderKeyboard();
@@ -1922,6 +1961,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     settingsView.pace.configure({ changed(wpm) { learning.preferences.paceWpm = wpm; setPaceCaret('custom', { speed: true }); }, refresh: showPace });
     onSetting('focus-toggle', (value) => { learning.preferences.focusMode = value === 'true'; applyPreferences(); saveChoice('focusMode'); });
     onSetting('tape-toggle', (value) => { learning.preferences.tape = value === 'true'; applyPreferences(); saveChoice('tape'); });
+    onSetting('arena-toggle', (value) => { learning.preferences.arenaMode = value === 'true'; applyPreferences(); saveChoice('arenaMode'); });
     onSetting('navigation-select', (value) => setNavigation(value === 'side' ? 'side' : 'top'));
     onSetting('sound-select', (value) => setSound(value));
   
@@ -2184,7 +2224,7 @@ export async function attachApplication({ practice, learning, palette, settings:
     saveChoice('navigation');
   }
 
-  function togglePreference(key: 'keyboard' | 'liveMetrics' | 'focusMode' | 'tape') {
+  function togglePreference(key: 'keyboard' | 'liveMetrics' | 'focusMode' | 'tape' | 'arenaMode') {
     learning.preferences[key] = !learning.preferences[key];
     applyPreferences();
     saveProfile();
@@ -2538,6 +2578,7 @@ export async function attachApplication({ practice, learning, palette, settings:
       ...(learning.preferences.navigation === 'side' ? [{ group: 'display', label: navigation.view.getSnapshot().sideHidden ? 'show side bar' : 'hide side bar', keywords: 'sidebar navigation panel collapse expand toggle menu', run: toggleSideBarCommand }] : []),
       ...(['top', 'side'] as const).map((placement) => ({ group: 'display', label: `navigation · ${placement} bar`, keywords: 'sidebar topbar menu screens layout position move', hint: learning.preferences.navigation === placement ? 'current' : '', on: learning.preferences.navigation === placement, run: () => setNavigation(placement) })),
       { group: 'display', label: 'one-line tape', keywords: 'tape mode single line passage layout scroll', hint: onOff(Boolean(learning.preferences.tape)), on: learning.preferences.tape, run: () => togglePreference('tape') },
+      { group: 'display', label: 'arena mode', keywords: 'arena fight pixel art sprites battle race easter egg', hint: onOff(Boolean(learning.preferences.arenaMode)), on: learning.preferences.arenaMode, run: () => togglePreference('arenaMode') },
       ...([['wpm', 'words'], ['cpm', 'characters']] as const).map(([unit, per]) => ({ group: 'display', label: `speed unit · ${unit}`, keywords: `${per} per minute speed measure`, hint: learning.preferences.speedUnit === unit ? 'current' : '', on: learning.preferences.speedUnit === unit, run: () => setSpeedUnit(unit) })),
       { group: 'display', label: 'live metrics', keywords: 'wpm accuracy while typing', hint: onOff(Boolean(learning.preferences.liveMetrics)), on: Boolean(learning.preferences.liveMetrics), run: () => togglePreference('liveMetrics') },
       { group: 'display', label: 'keyboard', keywords: 'keys layout', hint: onOff(Boolean(learning.preferences.keyboard)), on: Boolean(learning.preferences.keyboard), run: () => togglePreference('keyboard') },

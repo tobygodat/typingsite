@@ -15,6 +15,7 @@ import { cardOutcome, ratingResult } from './quick-match.js';
 import { raceOutcome, rematchControls, tallyView } from './race-result.js';
 import { formatSpeed, unitText } from './units.js';
 import { LENGTHS } from './lengths.js';
+import { ArenaStage } from './arena-stage.js';
 
 interface Props { controller: OnlineRaceController }
 
@@ -204,6 +205,11 @@ export function OnlineRaceRoom({ controller }: Props) {
   const canAdd = closed && Boolean(opponent && view.signedIn && opponent.account && !opponent.friend && !view.befriended)
     && !(room?.selfSlot === 1 && room.inviteKind === 'account' && !room.quick);
 
+  const showArena = Boolean(view.arenaMode && room && !closed);
+  const seatCount = Math.min(4, Math.max(2, room?.players?.reduce((max, player) => Math.max(max, player.slot), 2) ?? 2));
+  const seats = Array.from({ length: seatCount }, (_value, index) => index + 1);
+  const arenaRevision = (room?.players?.reduce((sum, player) => sum + Math.round(player.progress ?? 0) + (player.ready ? 1000 : 0) + (player.connected ? 10000 : 0), 0) ?? 0) + (room?.status === 'racing' ? 100000 : room?.status === 'countdown' ? 50000 : 0);
+
   return <div id="online-challenge" hidden={view.mode !== 'people' || !(room || view.joining)} onKeyDown={preventChallengeRepeat}>
     <form id="online-guest-join" className="online-join" hidden={!view.joining} onSubmit={(event) => { event.preventDefault(); controller.joinGuest(); }}>
       <h2>You’re invited to race.</h2><div className="player-field"><label htmlFor="online-guest-name">Your race name</label><input id="online-guest-name" className="input" type="text" maxLength={24} required autoComplete="nickname" placeholder="Name" value={view.guestName} onChange={(event) => controller.setGuestName(event.target.value)} /></div>
@@ -216,7 +222,8 @@ export function OnlineRaceRoom({ controller }: Props) {
       {view.controllers && <RankCard controller={view.controllers.rankCard} />}
       <p id="online-connection" className="online-copy" role="status">{view.connection}</p><p id="online-account-invite-status" className="online-copy" role="status" hidden={!view.accountInvite}>{view.accountInvite}</p>
       <div id="online-share" className="online-share" hidden={!view.shareLink}><label htmlFor="online-guest-link">Race link</label><div className="online-link-row"><input id="online-guest-link" className="input" type="text" readOnly value={view.shareLink} /><button id="copy-race-link" className="btn btn-secondary" type="button" onClick={() => { void controller.copyLink(); }}>Copy link</button></div><p id="online-invite-sent" className="online-copy">{view.inviteSent}</p></div>
-      <div id="online-players" className="online-players" hidden={room?.status === 'finished'}>{room && [1, 2].map((slot) => <PlayerRow key={slot} room={room} slot={slot} />)}</div>
+      {showArena && room && <ArenaStage seed={room.id} variant="strip" readTelemetry={controller.readArenaTelemetry} active={view.mode === 'people'} revision={arenaRevision} />}
+      <div id="online-players" className={showArena ? 'online-players sr-only' : 'online-players'} hidden={room?.status === 'finished'}>{room && seats.map((slot) => <PlayerRow key={slot} room={room} slot={slot} />)}</div>
       <button id="online-ready" className="btn btn-primary" type="button" hidden={room?.status !== 'waiting'} aria-disabled={view.busy || undefined} onClick={controller.ready}>{me?.ready ? 'Not ready' : 'Ready to race'}</button>
       <div id="online-stage" hidden={room?.status !== 'countdown' && room?.status !== 'racing'}><p id="online-countdown" className="online-countdown num" role="status">{view.countdown}</p><p id="online-timer" className="panel-label num">{view.timer}</p>
         <div ref={wrap} className="online-typing-wrap"><div ref={display} id="online-text-display" aria-hidden="true"></div><textarea ref={input} id="online-input" aria-label="Online race typing input" aria-describedby="online-help online-accessible-passage" rows={1} spellCheck={false} autoCapitalize="off" autoComplete="off" autoCorrect="off" disabled></textarea><span id="online-accessible-passage" className="sr-only">{view.passage}</span></div>

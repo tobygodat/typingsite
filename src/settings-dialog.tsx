@@ -111,6 +111,13 @@ export function SettingsDialog({ controller, themeEditor: providedTheme, wallpap
               {APP_FONTS.map((font) => <label key={font} className="setting-option"><input type="radio" name="app-font" {...radio('app-font', font, font === DEFAULT_FONT)} /><span>{fontName(font)}</span></label>)}
             </fieldset>
           </div>
+          <div className="preference-row">
+            <div className="preference-copy"><strong id="arena-toggle-label">arena mode</strong></div>
+            <fieldset className="setting-options" id="arena-toggle" aria-labelledby="arena-toggle-label" disabled={view.disabled['arena-toggle'] ?? false} onClick={(event) => choose('arena-toggle', event)}>
+              <label className="setting-option"><input type="radio" name="arena-toggle" {...radio('arena-toggle', 'false', true)} /><span>off</span></label>
+              <label className="setting-option"><input type="radio" name="arena-toggle" {...radio('arena-toggle', 'true')} /><span>on</span></label>
+            </fieldset>
+          </div>
           <h3 className="settings-group-title">Typing display</h3>
           <div className="preference-row">
             <div className="preference-copy"><strong id="font-size-label">text size</strong></div>
