@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHARE, workersFor } from '../scripts/e2e-workers.mjs';
+import { ciWorkers, SHARE, workersFor } from '../scripts/e2e-workers.mjs';
 
 test('a run takes the idle cores, at most two thirds of the machine and never fewer than the floor', () => {
   // Idle machine: two thirds, as '67%' gave before.
@@ -33,4 +33,11 @@ test('the worker count is always a whole number between 1 and two thirds of the 
       assert.ok(workers <= ceiling, `${cores} cores, load ${load}: ${workers} is above ${ceiling}`);
     }
   }
+});
+
+test('CI uses every dedicated core and never drops below 1', () => {
+  assert.equal(ciWorkers(4), 4);
+  assert.equal(ciWorkers(2), 2);
+  assert.equal(ciWorkers(1), 1);
+  assert.equal(ciWorkers(0), 1);
 });

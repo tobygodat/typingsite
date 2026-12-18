@@ -30,11 +30,12 @@ jobs:
     concurrency:
       group: build-${{ github.ref }}
       cancel-in-progress: true
-    # Which browser tests every e2e job of this run runs (scripts/e2e-scope.mjs).
+    # Which browser tests every e2e job of this run runs (scripts/e2e-scope.mjs) and precomputed shard plan (scripts/e2e-shards.mjs).
     outputs:
       e2e-scope: ${{ steps.scope.outputs.scope }}
       e2e-specs: ${{ steps.scope.outputs.specs }}
       e2e-summary: ${{ steps.scope.outputs.summary }}
+      e2e-chromium-matrix: ${{ steps.plan.outputs.matrix || '[]' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,6 +54,16 @@ jobs:
       - run: bun install --frozen-lockfile
       # Without bun run build's typecheck: the unit job runs it.
       - run: bun run build:dist
+      # Plan Chromium shards once here instead of running playwright --list twice on every shard.
+      # Keep max 12 shards so a PR plus a concurrent manual compat dispatch stays under the 20-job concurrency cap.
+      # Skipped for compat-only/all-engine manual runs and no-op PRs.
+      - id: plan
+        if: steps.scope.outputs.scope != 'none' && inputs.browsers != 'compat' && inputs.browsers != 'all'
+        env:
+          E2E_SPECS: ${{ steps.scope.outputs.scope == 'specs' && steps.scope.outputs.specs || '' }}
+          E2E_BROWSERS: chromium
+          E2E_FULL: '0'
+        run: bun scripts/e2e-shards.mjs --plan 12 e2e-shards --auto
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -61,6 +72,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           # A re-run of this job replaces its dist/ rather than failing on the name.
+          overwrite: true
+          retention-days: 7
+      - if: steps.plan.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-shards
+          path: e2e-shards/
+          if-no-files-found: error
           overwrite: true
           retention-days: 7
 
@@ -233,6 +252,7 @@ jobs:
       scope: ${{ needs.build.outputs.e2e-scope }}
       specs: ${{ needs.build.outputs.e2e-specs }}
       summary: ${{ needs.build.outputs.e2e-summary }}
+      chromium-matrix: ${{ needs.build.outputs.e2e-chromium-matrix }}
       browsers: ${{ inputs.browsers }}
 
   e2e-after-deploy:
@@ -246,6 +266,7 @@ jobs:
       scope: ${{ needs.build.outputs.e2e-scope }}
       specs: ${{ needs.build.outputs.e2e-specs }}
       summary: ${{ needs.build.outputs.e2e-summary }}
+      chromium-matrix: ${{ needs.build.outputs.e2e-chromium-matrix }}
 
   # The one browser check the master ruleset requires, so the ruleset stays the same whatever the shard
   # count (docs/adr/0024-shorter-browser-run.md). It passes only when the build, the unit job and this

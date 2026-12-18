@@ -98,52 +98,58 @@ const seedRandom = () => {
   };
 };
 
-for (const theme of [...DARK_THEMES, ...LIGHT_THEMES]) {
-  const mode = DARK_THEMES.includes(theme) ? 'dark' : 'light';
-
+for (const [mode, themes] of [['dark', DARK_THEMES], ['light', LIGHT_THEMES]]) {
   for (const [label, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]]) {
-    test(`${theme} theme, ${label}: untyped, typed and mistyped letters and the caret stay readable`, async ({ page }) => {
+    test(`${mode} themes, ${label}: untyped, typed and mistyped letters and the caret stay readable`, async ({ page }) => {
+      test.setTimeout(60_000);
       await page.setViewportSize(viewport);
       await page.addInitScript(seedRandom);
       await page.emulateMedia({ colorScheme: mode });
       await openApp(page);
-
-      if (theme !== mode) {
-        await chooseSetting(page, `${mode}-theme`, theme);
-        await closeSettings(page);
-      }
-
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await chooseWords(page, 25);
-      const text = await passageText(page);
-      expect(text.trim().length).toBeGreaterThan(20);
 
-      const idle = await sample(page);
-      expect(idle.count).toBeGreaterThan(20);
-      expect(idle.untyped).not.toBeNull();
+      for (const theme of themes) {
+        await test.step(theme, async () => {
+          if (theme !== mode) {
+            await chooseSetting(page, `${mode}-theme`, theme);
+            await closeSettings(page);
+          }
 
-      let slipAt = 6;
+          await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+          const text = await passageText(page);
+          expect(text.trim().length).toBeGreaterThan(20);
 
-      while (!/[a-z]/i.test(text[slipAt])) slipAt += 1;
-      await page.locator('#typing-input').focus();
-      await page.keyboard.type(`${text.slice(0, slipAt)}${text[slipAt] === 'x' ? 'z' : 'x'}${text.slice(slipAt + 1, slipAt + 4)}`);
-      await expect(page.locator('body')).toHaveAttribute('data-running', 'true');
-      const running = await sample(page);
+          const idle = await sample(page);
+          expect(idle.count).toBeGreaterThan(20);
+          expect(idle.untyped).not.toBeNull();
 
-      for (const [state, letter] of Object.entries({ untyped: running.untyped, typed: running.typed, mistyped: running.wrong })) {
-        expect(letter, `a ${state} letter is drawn`).not.toBeNull();
-        expect(letter.visible, `${state} letter is visible`).toBe(true);
-        expect(letter.size, `${state} letter has a box`).toBeGreaterThan(0);
-        expect(letter.hit, `${state} letter is on screen`).toBe(true);
-        expect(letter.covers, `nothing covers the ${state} letter`).toEqual([]);
-        expect(contrast(letter), `${state} letter "${letter.text}" contrast`).toBeGreaterThanOrEqual(state === 'untyped' ? 2.2 : 4.5);
-      }
+          let slipAt = 6;
 
-      expect(contrast(running.typed) / contrast(running.untyped), 'typed letters stand clearly above untyped ones').toBeGreaterThanOrEqual(2.5);
+          while (!/[a-z]/i.test(text[slipAt])) slipAt += 1;
+          await page.locator('#typing-input').focus();
+          await page.keyboard.type(`${text.slice(0, slipAt)}${text[slipAt] === 'x' ? 'z' : 'x'}${text.slice(slipAt + 1, slipAt + 4)}`);
+          await expect(page.locator('body')).toHaveAttribute('data-running', 'true');
+          const running = await sample(page);
 
-      // The caret crosses the bare passage and mistyped letters' tint.
-      for (const letter of [running.untyped, running.wrong]) {
-        expect(contrast({ ...letter, fill: running.caret }), `caret over the ${letter === running.wrong ? 'mistyped' : 'untyped'} letter`).toBeGreaterThanOrEqual(3);
+          for (const [state, letter] of Object.entries({ untyped: running.untyped, typed: running.typed, mistyped: running.wrong })) {
+            expect(letter, `a ${state} letter is drawn`).not.toBeNull();
+            expect(letter.visible, `${state} letter is visible`).toBe(true);
+            expect(letter.size, `${state} letter has a box`).toBeGreaterThan(0);
+            expect(letter.hit, `${state} letter is on screen`).toBe(true);
+            expect(letter.covers, `nothing covers the ${state} letter`).toEqual([]);
+            expect(contrast(letter), `${state} letter "${letter.text}" contrast`).toBeGreaterThanOrEqual(state === 'untyped' ? 2.2 : 4.5);
+          }
+
+          expect(contrast(running.typed) / contrast(running.untyped), 'typed letters stand clearly above untyped ones').toBeGreaterThanOrEqual(2.5);
+
+          // The caret crosses the bare passage and mistyped letters' tint.
+          for (const letter of [running.untyped, running.wrong]) {
+            expect(contrast({ ...letter, fill: running.caret }), `caret over the ${letter === running.wrong ? 'mistyped' : 'untyped'} letter`).toBeGreaterThanOrEqual(3);
+          }
+
+          await page.keyboard.press('Escape');
+          await expect(page.locator('body')).toHaveAttribute('data-running', 'false');
+        });
       }
     });
   }

@@ -16,6 +16,10 @@ on:
       summary:
         type: string
         required: true
+      # Precomputed Chromium shard matrix JSON from scripts/e2e-shards.mjs --plan --auto.
+      chromium-matrix:
+        type: string
+        default: '[]'
       # The manual run's engines (ci.yml's workflow_dispatch input); empty on a PR or a push.
       browsers:
         type: string
@@ -26,7 +30,7 @@ permissions:
 
 jobs:
   e2e:
-    name: ${{ matrix.total == 1 && format('compat ({0})', matrix.engine) || format('e2e ({0} {1}/{2})', matrix.engine, matrix.shard, matrix.total) }}
+    name: ${{ matrix.engine != 'chromium' && matrix.total == 1 && format('compat ({0})', matrix.engine) || format('e2e ({0} {1}/{2})', matrix.engine, matrix.shard, matrix.total) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # One group per engine and shard: in a shared group the jobs would cancel each other.
@@ -58,6 +62,13 @@ jobs:
             {"engine": "webkit", "shard": 5, "total": 6},
             {"engine": "webkit", "shard": 6, "total": 6}
           ]' ||
+            inputs.browsers == 'compat' && '[
+            {"engine": "firefox", "shard": 1, "total": 1},
+            {"engine": "webkit", "shard": 1, "total": 1}
+          ]' ||
+            inputs.scope == 'none' && '[
+            {"engine": "chromium", "shard": 1, "total": 1}
+          ]' ||
             github.event_name == 'push' && '[
             {"engine": "chromium", "shard": 1, "total": 12},
             {"engine": "chromium", "shard": 2, "total": 12},
@@ -74,10 +85,7 @@ jobs:
             {"engine": "firefox", "shard": 1, "total": 1},
             {"engine": "webkit", "shard": 1, "total": 1}
           ]' ||
-            inputs.browsers == 'compat' && '[
-            {"engine": "firefox", "shard": 1, "total": 1},
-            {"engine": "webkit", "shard": 1, "total": 1}
-          ]' || '[
+            (inputs.chromium-matrix != '' && inputs.chromium-matrix != '[]' && inputs.chromium-matrix) || '[
             {"engine": "chromium", "shard": 1, "total": 12},
             {"engine": "chromium", "shard": 2, "total": 12},
             {"engine": "chromium", "shard": 3, "total": 12},
@@ -100,7 +108,7 @@ jobs:
       # Serve the build job's dist/ instead of building one per job (playwright.config.js).
       E2E_PREBUILT: '1'
     steps:
-      # A PR that changes no file the browser tests can see passes every e2e job here, and runs nothing else.
+      # A PR that changes no file the browser tests can see passes here in seconds, and runs nothing else.
       - if: env.E2E_SCOPE == 'none'
         run: echo "$SUMMARY"
         env:
@@ -115,6 +123,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
+      # bun install --frozen-lockfile already finishes in ~0-1s on hosted runners, so only Playwright browsers are cached.
       - if: env.E2E_SCOPE != 'none'
         run: bun install --frozen-lockfile
       - if: env.E2E_SCOPE != 'none'
@@ -122,17 +131,71 @@ jobs:
         with:
           name: dist
           path: dist/
+      - if: env.E2E_SCOPE != 'none' && matrix.engine == 'chromium' && inputs.browsers != 'all'
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-shards
+          path: e2e-shards/
+      # Cache ~/.cache/ms-playwright keyed on runner OS release + engine + installed playwright-core version.
+      # Preferred over Playwright's ~950 MB Docker image (which pulls all engines per fresh runner).
       - if: env.E2E_SCOPE != 'none'
+        id: pw-env
+        run: |
+          ver=$(node -e "import { readFileSync } from 'node:fs'; console.log(JSON.parse(readFileSync('node_modules/playwright-core/package.json', 'utf8')).version);")
+          os=$(lsb_release -cs 2>/dev/null || echo "${ImageOS:-unknown}")
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+      - if: env.E2E_SCOPE != 'none'
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw-env.outputs.os }}-${{ matrix.engine }}-${{ steps.pw-env.outputs.version }}
+      # ubuntu-latest already ships every shared library Chromium needs (apt-get previously burned 16-39s per shard
+      # upgrading packages and man-db triggers); install with --no-shell (channel: 'chromium' uses the full build)
+      # and self-heal via install-deps if ldd reports a missing library. Firefox/WebKit require install-deps.
+      - if: env.E2E_SCOPE != 'none' && matrix.engine == 'chromium'
+        run: |
+          chrome=$(node -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath());")
+          if [ ! -x "$chrome" ]; then
+            bunx playwright install --no-shell chromium
+          fi
+          if ldd "$chrome" | grep -q 'not found'; then
+            echo "Missing shared libraries for Chromium; running install-deps."
+            bunx playwright install-deps chromium
+          fi
+      - if: env.E2E_SCOPE != 'none' && matrix.engine != 'chromium' && steps.pw-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --with-deps ${{ matrix.engine }}
-      # This job's share of the tests by recorded duration (scripts/e2e-durations.json), not Playwright's
-      # equal counts in file order. It stops the job if the list could drop or repeat a test, and reports
-      # tests=0 when a PR selects fewer tests than there are shards.
+      - if: env.E2E_SCOPE != 'none' && matrix.engine != 'chromium' && steps.pw-cache.outputs.cache-hit == 'true'
+        run: bunx playwright install-deps ${{ matrix.engine }}
+      # Use build's precomputed shard file for Chromium (0s planning), skip --test-list for unsharded compat runs,
+      # and fall back to scripts/e2e-shards.mjs for manual browsers=all runs or mismatched manifests.
       - if: env.E2E_SCOPE != 'none'
         id: shard
-        run: bun scripts/e2e-shards.mjs ${{ matrix.shard }}/${{ matrix.total }} e2e-timings/shard-tests.txt
+        env:
+          SHARD_FILE: e2e-shards/shard-${{ matrix.shard }}.txt
+          TOTAL: ${{ matrix.total }}
+          SHARD: ${{ matrix.shard }}
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          mkdir -p e2e-timings
+          if [ "$ENGINE" = "chromium" ] && [ -f "$SHARD_FILE" ] && [ -f e2e-shards/manifest.json ] && node -e "import { readFileSync } from 'node:fs'; const m = JSON.parse(readFileSync('e2e-shards/manifest.json', 'utf8')); process.exit(m.total === Number(process.env.TOTAL) ? 0 : 1);" 2>/dev/null; then
+            cp "$SHARD_FILE" e2e-timings/shard-tests.txt
+            count=$(node -e "import { readFileSync } from 'node:fs'; console.log(readFileSync('e2e-timings/shard-tests.txt', 'utf8').split('\n').filter(Boolean).length);")
+            echo "Precomputed shard $SHARD/$TOTAL: $count tests"
+            echo "tests=$count" >> "$GITHUB_OUTPUT"
+            echo "mode=list" >> "$GITHUB_OUTPUT"
+          elif [ "$TOTAL" = "1" ] && [ -z "$E2E_SPECS" ]; then
+            echo "Single shard for $ENGINE (all tests): skipping --test-list"
+            echo "tests=all" >> "$GITHUB_OUTPUT"
+            echo "mode=all" >> "$GITHUB_OUTPUT"
+          else
+            bun scripts/e2e-shards.mjs "$SHARD/$TOTAL" e2e-timings/shard-tests.txt
+            echo "mode=list" >> "$GITHUB_OUTPUT"
+          fi
       # WebKit's timing specs fail at 3 workers on a 4-core runner and pass at 1 (docs/adr/0018-ci-on-hosted-runners.md).
       - if: env.E2E_SCOPE != 'none' && steps.shard.outputs.tests != '0'
-        run: bunx playwright test --test-list e2e-timings/shard-tests.txt${{ matrix.engine == 'webkit' && ' --workers=1' || '' }}
+        run: bunx playwright test${{ steps.shard.outputs.mode == 'list' && ' --test-list e2e-timings/shard-tests.txt' || '' }}${{ matrix.engine == 'webkit' && ' --workers=1' || '' }}
       # Per-test durations, whether the tests passed or not; scripts/e2e-shards.mjs --refresh reads them.
       - if: ${{ !cancelled() && env.E2E_SCOPE != 'none' }}
         uses: actions/upload-artifact@v7

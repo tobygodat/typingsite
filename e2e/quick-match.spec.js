@@ -49,7 +49,7 @@ test('two strangers press quick match, race the standard setup, see the rating m
     const passage = await page.locator('#online-accessible-passage').textContent();
     expect(passage.length).toBeGreaterThan(100);
     await expect(lin.locator('#online-input')).toBeEnabled();
-    await Promise.all([typeInto(page, passage.slice(0, 60), '#online-input', { delay: 35 }), typeInto(lin, passage.slice(0, 30), '#online-input', { delay: 70 })]);
+    await Promise.all([typeInto(page, passage.slice(0, 60), '#online-input', { delay: 30 }), typeInto(lin, passage.slice(0, 30), '#online-input', { delay: 50 })]);
     await expect(page.locator('#online-results')).toBeVisible({ timeout: 15000 });
     await expect(lin.locator('#online-results')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('#online-rating-change')).toHaveText('Rated win. Race rating 1520 · 1 rated race · provisional (+20)');
@@ -100,7 +100,7 @@ test('a ranked account reads its rank on the rating line, and a win that crosses
     await expect(page.locator('#online-input')).toBeEnabled({ timeout: 8000 });
     await expect(lin.locator('#online-input')).toBeEnabled();
     const passage = await page.locator('#online-accessible-passage').textContent();
-    await Promise.all([typeInto(page, passage.slice(0, 60), '#online-input', { delay: 35 }), typeInto(lin, passage.slice(0, 30), '#online-input', { delay: 70 })]);
+    await Promise.all([typeInto(page, passage.slice(0, 60), '#online-input', { delay: 30 }), typeInto(lin, passage.slice(0, 30), '#online-input', { delay: 50 })]);
     await expect(page.locator('#online-rating-change')).toHaveText('Rated win. Gale III · 1805 · 21 rated races (+10), up from Gust I.', { timeout: 15000 });
     // Ada's card plays the promotion in two stages: Gust I's bar fills to its end, then Gale III opens.
     await expect(card(page, 'label')).toHaveText('Rank up');
@@ -173,10 +173,10 @@ test('a racer who closes the page mid-race loses, rated; the other racer wins on
     await expect(lin.locator('#online-input')).toBeEnabled({ timeout: 8000 });
     await expect(page.locator('#online-input')).toBeEnabled();
     const passage = await page.locator('#online-accessible-passage').textContent();
-    await typeInto(lin, passage.slice(0, 10), '#online-input', { delay: 70 });
+    await typeInto(lin, passage.slice(0, 10), '#online-input', { delay: 40 });
     // Lin closes the page mid-race, so no finish and no trace ever comes from that seat.
     await lin.close();
-    await typeInto(page, passage.slice(0, 60), '#online-input', { delay: 35 });
+    await typeInto(page, passage.slice(0, 60), '#online-input', { delay: 30 });
     await expect(page.locator('#online-room-status')).toHaveText('Waiting for the other player.', { timeout: 8000 });
     // Ten seconds after the race clock, Ada's own poll settles it: a rated win.
     await expect(page.locator('#online-rating-change')).toHaveText('Rated win: Lin didn’t finish. Race rating 1520 · 1 rated race · provisional (+20)', { timeout: 20000 });
@@ -215,7 +215,7 @@ test('under reduced motion the rank card appears settled, and a loss across a li
     await expect(page.locator('#online-input')).toBeEnabled({ timeout: 8000 });
     await expect(lin.locator('#online-input')).toBeEnabled();
     const passage = await page.locator('#online-accessible-passage').textContent();
-    await Promise.all([typeInto(page, passage.slice(0, 60), '#online-input', { delay: 35 }), typeInto(lin, passage.slice(0, 30), '#online-input', { delay: 70 })]);
+    await Promise.all([typeInto(page, passage.slice(0, 60), '#online-input', { delay: 30 }), typeInto(lin, passage.slice(0, 30), '#online-input', { delay: 50 })]);
     await expect(page.locator('#online-rating-change')).toHaveText('Rated win. Gale III · 1810 · 21 rated races (+10)', { timeout: 15000 });
 
     // The card is in its final state from the start: the rating doesn't count, the gain is already on the bar,
@@ -225,7 +225,7 @@ test('under reduced motion the rank card appears settled, and a loss across a li
       const rating = slot.querySelector('[data-rc="rating"]').textContent;
       const change = getComputedStyle(slot.querySelector('.rc-change')).transform;
       const before = canvas.toDataURL();
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await new Promise((resolve) => { setTimeout(resolve, 750); });
 
       return { rating, change, running: slot.getAnimations({ subtree: true }).length, still: canvas.toDataURL() === before };
     });
@@ -248,6 +248,19 @@ test('under reduced motion the rank card appears settled, and a loss across a li
   }
 });
 
+async function typeOnClock(page, text, stepMs = 60) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.locator('#typing-input').focus();
+
+  for (let at = 0; at < text.length; at += 10) {
+    const chunk = text.slice(at, at + 10);
+    await page.keyboard.type(chunk);
+    await page.clock.fastForward(stepMs * chunk.length);
+  }
+
+  await page.clock.resume();
+}
+
 test('with nobody waiting, quick match offers to keep waiting or race your own best recorded run', async ({ page, supabase }) => {
   supabase.addUser('ada@stilltype.test');
   await page.clock.install();
@@ -255,7 +268,7 @@ test('with nobody waiting, quick match offers to keep waiting or race your own b
   await signInWithEmail(page, 'ada@stilltype.test');
   // A 30-second run on the default setup, recorded on this device.
   const passage = await page.locator('#accessible-passage').textContent();
-  await typeInto(page, passage.slice(0, 120), '#typing-input', { delay: 60 });
+  await typeOnClock(page, passage.slice(0, 120), 60);
   await page.clock.fastForward(31000);
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await openView(page, 'Challenge');
@@ -278,7 +291,7 @@ test('with nobody waiting, quick match offers to keep waiting or race your own b
   await expect(page.locator('#text-display .ghost-caret')).not.toHaveClass(/is-hidden/);
   const ghostText = await page.locator('#accessible-passage').textContent();
   expect(passage.startsWith(ghostText.slice(0, 100))).toBe(true);
-  await typeInto(page, ghostText.slice(0, 40), '#typing-input', { delay: 60 });
+  await typeOnClock(page, ghostText.slice(0, 40), 60);
   await page.clock.fastForward(31000);
   await expect(page.locator('#ghost-result-status')).toHaveText('The ghost was your own recording.');
   await expect(page.locator('#ghost-result-action')).toHaveText('Race again');
@@ -352,11 +365,15 @@ async function racer(browser, supabase, email, name) {
 }
 
 // Two racers matched and in the race, the passage read off the first's page.
-async function matched(browser, supabase, { seconds = 5 } = {}) {
+async function matched(browser, supabase, { seconds = 4 } = {}) {
   supabase.races.quick.duration = seconds;
   supabase.races.quick.countdownMs = 2000;
-  const ada = await racer(browser, supabase, 'ada@stilltype.test', 'Ada');
-  const lin = await racer(browser, supabase, 'lin@stilltype.test', 'Lin');
+
+  const [ada, lin] = await Promise.all([
+    racer(browser, supabase, 'ada@stilltype.test', 'Ada'),
+    racer(browser, supabase, 'lin@stilltype.test', 'Lin'),
+  ]);
+
   await quick(ada.page).click();
   await quick(lin.page).click();
   await expect(ada.page.locator('#online-input')).toBeEnabled({ timeout: 10000 });
@@ -439,7 +456,7 @@ test('a racer who closes the page is never the winner; the one who stayed sees i
 
   try {
     await lin.page.locator('#online-input').focus();
-    await lin.page.keyboard.type(passage.slice(0, 10), { delay: 70 });
+    await lin.page.keyboard.type(passage.slice(0, 10), { delay: 40 });
     await lin.page.close();
     await typeUntilClosed(ada.page, passage, 120);
     expect(await results(ada.page)).toEqual({ mine: 'won', theirs: 'unchecked', tally: 'You 1, Lin 0',
@@ -523,7 +540,7 @@ async function raceOwnBest(page, supabase) {
   await openApp(page);
   await signInWithEmail(page, 'ada@stilltype.test');
   const passage = await page.locator('#accessible-passage').textContent();
-  await typeInto(page, passage.slice(0, 120), '#typing-input', { delay: 60 });
+  await typeOnClock(page, passage.slice(0, 120), 60);
   await page.clock.fastForward(31000);
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await openView(page, 'Challenge');
@@ -540,7 +557,7 @@ test('a touch run against your own best says it is not compared, and how to comp
   const text = await raceOwnBest(page, supabase);
   await page.locator('#typing-input').dispatchEvent('pointerdown', { pointerType: 'touch' });
   await expect(page.locator('#condition-line')).toContainText('touch input');
-  await page.keyboard.type(text.slice(0, 40), { delay: 60 });
+  await typeOnClock(page, text.slice(0, 40), 60);
   await page.clock.fastForward(31000);
   await expect(page.locator('#ghost-result-heading')).toHaveText('A different kind of input, so not compared.');
   await expect(page.locator('#ghost-result-status')).toHaveText('Race again on a physical keyboard to compare.');
@@ -549,9 +566,9 @@ test('a touch run against your own best says it is not compared, and how to comp
 
 test('a character a ghost race can’t replay, against your own best, is not compared', async ({ page, supabase }) => {
   const text = await raceOwnBest(page, supabase);
-  await typeInto(page, text.slice(0, 10), '#typing-input', { delay: 60 });
+  await typeOnClock(page, text.slice(0, 10), 60);
   await insertPlainText(page, '😀');
-  await page.keyboard.type(text.slice(10, 30), { delay: 60 });
+  await typeOnClock(page, text.slice(10, 30), 60);
   await page.clock.fastForward(31000);
   await expect(page.locator('#ghost-result-heading')).toHaveText('A character a ghost race can’t replay, so not compared.');
   await expect(page.locator('#ghost-result-status')).toHaveText('Race again without emoji.');
@@ -564,10 +581,12 @@ test('a run with more keys than a ghost race replays, against your own best, is 
   await page.locator('#typing-input').focus();
 
   // 6002 keys, past the 6000 a trace holds, all within the 30-second clock.
-  for (let index = 0; index < 3001; index += 1) {
-    await page.keyboard.press('x');
-    await page.keyboard.press('Backspace');
-  }
+  await page.locator('#typing-input').evaluate((field) => {
+    for (let index = 0; index < 3001; index += 1) {
+      field.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: 'x' }));
+      field.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' }));
+    }
+  });
 
   await page.clock.runFor(31000);
   await expect(page.locator('#ghost-result-heading')).toHaveText('Too long to replay.');
