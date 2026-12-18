@@ -2,6 +2,7 @@ import { Icon } from './icon.js';
 import { PracticeIntro, PracticeBest, PracticeEgg } from './practice-intro.js';
 import { GhostResult } from './ghost-result.js';
 import { GhostOffer } from './ghost-offer.js';
+import { GhostArena } from './ghost-arena.js';
 import { memo, useSyncExternalStore } from 'react';
 import { bindingLabel, ariaShortcuts } from './keybindings.js';
 import { CustomTextEditor, ManualTargetEditor } from './practice-editors.js';
@@ -120,7 +121,7 @@ const AppDialogs = memo(function AppDialogs({ practice, palette, settings, theme
   </>;
 });
 
-export function App({ practice, learning, palette, settings, compose, quoteFilters, themeEditor, wallpaper, accounts, deletion, inbox, friendsBoard, suggestion, importing, release, historyClear, onlineRace, editors, lengthEditor, challenge, navigation, ghostOffer, ghostResult, displayedUnits }: Application) {
+export function App({ practice, learning, palette, settings, compose, quoteFilters, themeEditor, wallpaper, accounts, deletion, inbox, friendsBoard, suggestion, importing, release, historyClear, onlineRace, editors, lengthEditor, challenge, navigation, ghostOffer, ghostResult, ghostArena, displayedUnits }: Application) {
   useSyncExternalStore(displayedUnits.view.subscribe, displayedUnits.view.getSnapshot, displayedUnits.view.getSnapshot);
   const kind = useSyncExternalStore(practice.intro.subscribe, () => practice.intro.getSnapshot().kind, () => practice.intro.getSnapshot().kind);
   const controls = useSyncExternalStore(practice.controls.subscribe, practice.controls.getSnapshot, practice.controls.getSnapshot);
@@ -203,6 +204,8 @@ export function App({ practice, learning, palette, settings, compose, quoteFilte
           <div className="measure-row">
             <MemoPracticeIntro practice={practice} displayedUnits={displayedUnits} />
           </div>
+
+          <GhostArena controller={ghostArena} />
 
           <MemoTypingSurface practice={practice} />
 

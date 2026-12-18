@@ -1,4 +1,5 @@
 import { createDisplayedUnits } from './displayed-units.js';
+import { createGhostArena } from './ghost-arena.js';
 import { createGhostResult } from './ghost-result.js';
 import { createGhostOffer } from './ghost-offer.js';
 import { createNavigation } from './navigation.js';
@@ -51,6 +52,7 @@ export function createApplication() {
     ghostOffer: createGhostOffer(accounts, onlineRace),
     inbox,
     ghostResult: createGhostResult(accounts, practice, inbox),
+    ghostArena: createGhostArena(),
     friendsBoard: createFriendsBoard(),
     deletion: createAccountDeletion(accounts),
     themeEditor: createThemeEditor(),
