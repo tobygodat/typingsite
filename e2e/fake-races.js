@@ -18,6 +18,9 @@ export class FakeRaces {
     this.dropTraces = false;
     // Each pair of accounts' wins, keyed by the two ids in order: [first's wins, second's wins].
     this.tallies = new Map();
+    // Configurable by specs that don't need the standard 5 s countdown or the requested race length.
+    this.countdownMs = 5000;
+    this.duration = null;
     this.quick = new FakeQuickMatch(this);
   }
 
@@ -265,7 +268,7 @@ export class FakeRaces {
       if (email) invitedUser = [...this.auth.users.values()].find((user) => user.email === email)?.id || 'unknown';
 
       const room = {
-        id: randomUUID(), passage: data.passage, conditions: data.conditions, duration: data.conditions?.duration ?? 60,
+        id: randomUUID(), passage: data.passage, conditions: data.conditions, duration: this.duration ?? data.conditions?.duration ?? 60,
         status: 'waiting', startAt: null, createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 15 * 60000).toISOString(),
         invitedUser, inviteKind: invitedUser ? 'account' : 'guest',
@@ -335,8 +338,8 @@ export class FakeRaces {
         if (other.rematch) {
           // Both picked: the next room opens for the same seats, already counting down.
           const next = {
-            id: randomUUID(), passage: data.passage, conditions: data.conditions, duration: data.conditions?.duration ?? 60,
-            status: 'countdown', startAt: new Date(Date.now() + 5000).toISOString(), createdAt: new Date().toISOString(),
+            id: randomUUID(), passage: data.passage, conditions: data.conditions, duration: this.duration ?? data.conditions?.duration ?? 60,
+            status: 'countdown', startAt: new Date(Date.now() + this.countdownMs).toISOString(), createdAt: new Date().toISOString(),
             expiresAt: new Date(Date.now() + 15 * 60000).toISOString(),
             invitedUser: other.userId || null, inviteKind: room.inviteKind, inviteToken: null, rematchOf: room.id,
             players: room.players.map((p) => ({ ...this.player(p.slot, p.name, p.userId, p.guestToken), ready: true })),
@@ -391,7 +394,7 @@ export class FakeRaces {
       player.ready = data.ready;
 
       if (room.players.length === 2 && room.players.every((p) => p.ready)) {
-        room.startAt = new Date(Date.now() + 5000).toISOString();
+        room.startAt = new Date(Date.now() + this.countdownMs).toISOString();
         room.status = 'countdown';
       }
     }

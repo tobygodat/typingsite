@@ -58,6 +58,10 @@ function steadyTrace(text, stepMs, end = null) {
 
 const ghostX = (page) => page.locator('#text-display .ghost-caret').evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).m41);
 
+const settleFrames = (page, count = 3) => page.evaluate(async (n) => {
+  for (let i = 0; i < n; i += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
+}, count);
+
 // Lets one held reply go (a release from the fake's `held`) and gives the page a moment to act on it.
 async function letGo(page, release, action, id = null) {
   const landed = page.waitForResponse((response) => response.url().endsWith('/rpc/challenge_action')
@@ -65,7 +69,7 @@ async function letGo(page, release, action, id = null) {
 
   release();
   await landed;
-  await page.waitForTimeout(500);
+  await settleFrames(page);
 }
 
 // Holds every reply to these actions; returns the releases as they queue.
@@ -175,9 +179,14 @@ test('a finished run goes to a friend, who races its ghost later, and both see w
     await shot(page, testInfo, 'inbox-dark');
     // A cleared result does not come back on the next poll.
     await page.locator('#inbox-clear').click();
+
+    const relisted = page.waitForResponse((response) => response.url().endsWith('/rpc/challenge_action')
+      && response.request().postDataJSON().p_action === 'list');
+
     await page.reload();
     await expect(page.locator('#text-display .char').first()).toBeVisible();
-    await page.waitForTimeout(1500);
+    await relisted;
+    await settleFrames(page);
     await expect(page.locator('#challenge-toast')).toBeHidden();
     await expect(page.locator('#inbox-count')).toBeHidden();
     expect(errors).toEqual([]);
@@ -203,9 +212,9 @@ test('an interrupted or touch ghost race is not sent and can be raced again; the
   await page.locator('#inbox-list [data-inbox-action="challenge"]').click();
   await expect(page.locator('body')).toHaveAttribute('data-session', 'challenge');
 
-  await typeInto(page, passage.slice(0, 6), '#typing-input', { delay: 110 });
+  await typeInto(page, passage.slice(0, 6), '#typing-input');
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-  await page.keyboard.type(passage.slice(6), { delay: 60 });
+  await page.keyboard.type(passage.slice(6));
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await expect(page.locator('#ghost-result-heading')).toHaveText('Interrupted, so not sent.');
   await expect(page.locator('#ghost-result-rows .race-result-row')).toHaveCount(1);
@@ -218,7 +227,7 @@ test('an interrupted or touch ghost race is not sent and can be raced again; the
   // A touch run is never compared with Ada's keyboard run, so it is not sent either.
   await page.locator('#typing-input').dispatchEvent('pointerdown', { pointerType: 'touch' });
   await expect(page.locator('#condition-line')).toContainText('touch input');
-  await page.keyboard.type(passage, { delay: 60 });
+  await page.keyboard.type(passage);
   await expect(page.locator('#ghost-result-heading')).toHaveText('A different kind of input, so not sent.');
   await expect(page.locator('#ghost-result-status')).toHaveText('Race again on a physical keyboard to send a run.');
   expect(challenge.result).toBeNull();
@@ -265,7 +274,7 @@ test('a custom run is never offered as a ghost, and racing a ghost closes the cu
 
   // A practice run can be sent; a custom run, signed in all the same, cannot.
   await chooseWords(page, 10);
-  await typeInto(page, await passageText(page), '#typing-input', { delay: 20 });
+  await typeInto(page, await passageText(page), '#typing-input');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await expect(page.locator('#ghost-offer')).toBeVisible();
   await page.locator('.nav-item[data-nav="practice"]').click();
@@ -274,7 +283,7 @@ test('a custom run is never offered as a ghost, and racing a ghost closes the cu
   await page.locator('#custom-text').fill(text);
   await page.locator('#custom-use').click();
   await expect(page.locator('#condition-line')).toContainText('custom text');
-  await typeInto(page, text, '#typing-input', { delay: 20 });
+  await typeInto(page, text, '#typing-input');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await expect(page.locator('#result-delta')).toHaveText('Custom text complete · not counted toward your best');
   await expect(page.locator('#ghost-offer')).toBeHidden();
@@ -317,9 +326,9 @@ test.describe('on a touch screen', () => {
     await expect(page.locator('body')).toHaveAttribute('data-session', 'challenge');
     await page.locator('#typing-input').tap();
     await expect(page.locator('#condition-line')).toContainText('touch input');
-    await page.keyboard.type(passage.slice(0, 6), { delay: 110 });
+    await page.keyboard.type(passage.slice(0, 6));
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await page.keyboard.type(passage.slice(6), { delay: 60 });
+    await page.keyboard.type(passage.slice(6));
     await expect(page.locator('#ghost-result-heading')).toHaveText('Interrupted, so not sent.');
 
     await page.locator('#ghost-result-action').tap();
@@ -357,7 +366,7 @@ test('at 320 px a long sender name wraps, a corrected slip onto ö is still sent
   await page.locator('#challenge-toast-close').click();
   // A practice run first offers a drill and retest; the ghost race's result offers neither.
   await chooseWords(page, 10);
-  await typeInto(page, await passageText(page), '#typing-input', { delay: 20 });
+  await typeInto(page, await passageText(page), '#typing-input');
   await expect(page.locator('#result-drill')).toBeVisible();
   // A poll of the inbox with nothing new leaves keyboard focus where it was.
   await page.locator('#inbox-trigger').click();
@@ -401,15 +410,32 @@ test('a timed ghost race runs on the sender’s clock and is led by the text kep
     conditions: { mode: 'time', duration: 15, punctuation: false, wordList: '200', correctionPolicy: 'relaxed' },
     trace: steadyTrace(passage.slice(0, 90), 160, 15000) });
   // The recorded run is the race itself, so it still steps from key to key under reduced motion.
+  await page.clock.install();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page);
   await signInWithEmail(page, 'lin@stilltype.test');
   await page.locator('#challenge-toast').getByRole('button', { name: 'Race' }).click({ timeout: 12000 });
   await expect(page.locator('#session-title')).toHaveText('Race Ada’s run');
   await expect(page.locator('#timer')).toHaveText('15');
-  await typeInto(page, passage.slice(0, 20), '#typing-input', { delay: 90 });
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.locator('#typing-input').focus();
+
+  for (let at = 0; at < 20; at += 1) {
+    await page.keyboard.type(passage[at]);
+    await page.clock.fastForward(90);
+  }
+
+  await page.clock.resume();
   await expect.poll(() => ghostX(page)).toBeGreaterThan(40);
-  await page.keyboard.type(passage.slice(20, 100), { delay: 90 });
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+
+  for (let at = 20; at < 100; at += 10) {
+    await page.keyboard.type(passage.slice(at, at + 10));
+    await page.clock.fastForward(900);
+  }
+
+  await page.clock.fastForward(15000);
+  await page.clock.resume();
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results', { timeout: 15000 });
   await expect(page.locator('#ghost-result-heading')).toHaveText(/^(You typed further\.|Ada typed further\.|A tie\.)$/);
   await expect(page.locator('#ghost-result-rule')).toHaveText('Same 15 s clock: more correct text kept leads.');
@@ -516,7 +542,7 @@ test('a slow send for an earlier run never re-enables Send while a newer run is 
 
   supabase.challenges.held.shift()();
   await firstReply;
-  await page.waitForTimeout(500);
+  await settleFrames(page);
   await expect(send).toBeDisabled();
   await expect(status).toHaveText('Sending to Lin…');
   // Closing and reopening the offer doesn't release it either.
@@ -538,7 +564,7 @@ test('a send whose reply was lost after it was stored is stored once when sent a
   await openApp(page);
   await signInWithEmail(page, 'ada@stilltype.test');
   await chooseWords(page, 10);
-  await typeInto(page, await passageText(page), '#typing-input', { delay: 90 });
+  await typeInto(page, await passageText(page), '#typing-input');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await page.locator('#ghost-offer summary').click();
   await page.locator('#ghost-name').fill('Ada');
@@ -567,7 +593,7 @@ test('a finish whose reply was lost after it was stored gets the stored result b
   await page.locator('#challenge-toast').getByRole('button', { name: 'Race' }).click({ timeout: 12000 });
   await expect(page.locator('body')).toHaveAttribute('data-session', 'challenge');
   supabase.challenges.lost.add('finish');
-  await typeInto(page, passage, '#typing-input', { delay: 110 });
+  await typeInto(page, passage, '#typing-input');
   await expect(page.locator('#ghost-result-status')).toHaveText('Not sent. Can’t reach the account service. Check your connection.');
   const stored = { ...challenge.result };
   expect(stored.correct).toBe(passage.length);
@@ -593,7 +619,7 @@ test('a finish whose reply was lost after it was stored gets the stored result b
   await expect(page.locator('body')).toHaveAttribute('data-view', 'practice');
   const first = { wpm: 41, accuracy: 100, elapsedMs: 13000, correct: passage.length };
   Object.assign(second, { result: first, completedAt: new Date().toISOString() });
-  await typeInto(page, passage, '#typing-input', { delay: 110 });
+  await typeInto(page, passage, '#typing-input');
   await expect(page.locator('#ghost-result-status')).toHaveText('Your first finish stands, so this run wasn’t sent.');
   await expect(page.locator('#ghost-result-rows')).toContainText('41 wpm');
   await expect(action).toBeHidden();
@@ -617,7 +643,7 @@ test('a ghost race reply that lands after Run again and a finished practice run 
   // The service stores the finish at once; only its reply waits.
   supabase.challenges.held = [];
   supabase.challenges.holding = new Set(['finish']);
-  await typeInto(page, passage, '#typing-input', { delay: 110 });
+  await typeInto(page, passage, '#typing-input');
   await expect(page.locator('#ghost-result-status')).toHaveText('Sending your run to Ada…');
   await expect.poll(() => supabase.challenges.held.length).toBe(1);
   const stored = { ...challenge.result };
@@ -637,7 +663,7 @@ test('a ghost race reply that lands after Run again and a finished practice run 
 
   supabase.challenges.held.shift()();
   await reply;
-  await page.waitForTimeout(500);
+  await settleFrames(page);
   // The practice result keeps no ghost panel; the recorded finish still reaches the inbox.
   await expect(page.locator('#ghost-result')).toBeHidden();
   await expect(page.locator('#ghost-offer')).toBeVisible();
@@ -679,7 +705,7 @@ test('a Race reply that lands after a later Race click leaves the later race in 
   await letGo(page, adaReply, 'get', ada.id);
   await expect(page.locator('#session-title')).toHaveText('Race Bo’s run');
   await expect(page.locator('#accessible-passage')).toHaveText(bo.passage);
-  await typeInto(page, bo.passage, '#typing-input', { delay: 110 });
+  await typeInto(page, bo.passage, '#typing-input');
   await expect(page.locator('#ghost-result-status')).toHaveText('Sent to Bo.');
   expect(bo.result).toBeTruthy();
   expect(ada.result).toBeNull();
@@ -719,7 +745,7 @@ async function pollInbox(page) {
 
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await listed;
-  await page.waitForTimeout(300);
+  await settleFrames(page, 2);
 }
 
 test('a Race reply that lands where Lin clicked Race starts the ghost race at once', async ({ page, supabase }) => {
@@ -821,14 +847,14 @@ test('a Race reply that lands after a practice run began neither interrupts that
   // While the reply is on its way, Lin starts a practice run.
   await chooseWords(page, 10);
   const text = await passageText(page);
-  await typeInto(page, text.slice(0, 12), '#typing-input', { delay: 90 });
+  await typeInto(page, text.slice(0, 12), '#typing-input', { delay: 25 });
   await letGo(page, reply, 'get', ada.id);
   await expect(page.locator('body')).toHaveAttribute('data-view', 'practice');
   await expect(page.locator('body')).toHaveAttribute('data-session', 'practice');
   await expect(page.locator('#typing-status')).toHaveText('In progress');
   // Nothing new appears beside the run; the offer waits for its end.
   await expect(page.locator('#challenge-toast')).toBeHidden();
-  await page.keyboard.type(text.slice(12), { delay: 90 });
+  await page.keyboard.type(text.slice(12), { delay: 25 });
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await expect(page.locator('#result-delta')).not.toContainText('Ghost race');
   await expect(page.locator('#ghost-result')).toBeHidden();
@@ -882,7 +908,7 @@ test('a Race reply that lands after Lin restarted the practice test or used Skip
   await expect(page.locator('body')).toHaveAttribute('data-session', 'practice');
   await expect(page.locator('#accessible-passage')).toHaveText(text);
   await expectOffer(page, 'Ada');
-  await typeInto(page, text, '#typing-input', { delay: 90 });
+  await typeInto(page, text, '#typing-input');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await expect(page.locator('#result-delta')).not.toContainText('Ghost race');
   await expect(page.locator('#ghost-result')).toBeHidden();
@@ -918,11 +944,11 @@ test('a Race reply that lands after a drill ran out and its retest began keeps t
   const ada = challengeLin(supabase, lin, 'Ada');
   await linArrives(page);
   await chooseWords(page, 10);
-  await typeInto(page, await passageText(page), '#typing-input', { delay: 90 });
+  await typeInto(page, await passageText(page), '#typing-input');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await page.locator('#result-drill').click();
   await expect(page.locator('#typing-screen')).toHaveAttribute('data-session', 'drill');
-  await typeInto(page, (await passageText(page)).slice(0, 20), '#typing-input', { delay: 90 });
+  await typeInto(page, (await passageText(page)).slice(0, 20), '#typing-input');
   // In the drill's last seconds Lin races Ada from the inbox.
   await page.clock.fastForward(25_000);
   await page.mouse.move(5, 5);
@@ -957,20 +983,20 @@ test('a Race reply that lands after Lin opened the custom editor, or while Lin w
   // Still in the editor, Lin races Ada from the inbox, then writes a passage while the reply loads.
   reply = await holdInboxRace(page, supabase);
   await page.locator('#custom-text').click();
-  await page.keyboard.type('a passage of my own', { delay: 60 });
+  await page.keyboard.type('a passage of my own');
   await letGo(page, reply, 'get', ada.id);
   await expect(page.locator('#custom-options')).toBeVisible();
   await expect(page.locator('#custom-text')).toBeFocused();
   await expect(page.locator('body')).toHaveAttribute('data-session', 'practice');
   await expectOffer(page, 'Ada');
-  await page.keyboard.type(' more', { delay: 60 });
+  await page.keyboard.type(' more');
   await expect(page.locator('#custom-text')).toHaveValue(/a passage of my own more$/);
   // On Challenge, the same with the name for an online race.
   await openView(page, 'Challenge');
   await page.locator('#people-setup').click();
   reply = await holdInboxRace(page, supabase);
   await page.locator('#online-name').click();
-  await page.keyboard.type('Lin', { delay: 60 });
+  await page.keyboard.type('Lin');
   await letGo(page, reply, 'get', ada.id);
   await expect(page.locator('body')).toHaveAttribute('data-view', 'compete');
   await expect(page.locator('#online-name')).toBeFocused();
@@ -997,18 +1023,18 @@ test('a Race clicked mid-run waits for the run’s end once Lin goes back to typ
   await chooseWords(page, 10);
   let text = await passageText(page);
   const [early, late] = [Math.floor(text.length / 4), Math.floor(text.length / 2)];
-  await typeInto(page, text.slice(0, early), '#typing-input', { delay: 90 });
+  await typeInto(page, text.slice(0, early), '#typing-input');
   await page.mouse.move(5, 5);
   await page.mouse.move(40, 40);
   let reply = await holdInboxRace(page, supabase);
   // Lin goes back to the run before the reply lands.
-  await typeInto(page, text.slice(early, late), '#typing-input', { delay: 90 });
+  await typeInto(page, text.slice(early, late), '#typing-input');
   await letGo(page, reply, 'get', ada.id);
   await expect(page.locator('body')).toHaveAttribute('data-session', 'practice');
   await expect(page.locator('#typing-status')).toHaveText('In progress');
   await expect(page.locator('#typing-input')).toBeFocused();
   await expect(page.locator('#challenge-toast')).toBeHidden();
-  await page.keyboard.type(text.slice(late), { delay: 90 });
+  await page.keyboard.type(text.slice(late));
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await expect(page.locator('#result-delta')).not.toContainText('Ghost race');
   await expect(page.locator('#result-delta')).not.toHaveText(/Interrupted/);
@@ -1016,7 +1042,7 @@ test('a Race clicked mid-run waits for the run’s end once Lin goes back to typ
   // A Race clicked mid-run and left to load is the person's choice: it ends the run and starts.
   await page.locator('#run-again').click();
   text = await passageText(page);
-  await typeInto(page, text.slice(0, 10), '#typing-input', { delay: 90 });
+  await typeInto(page, text.slice(0, 10), '#typing-input');
   await page.mouse.move(5, 5);
   await page.mouse.move(40, 40);
   reply = await holdInboxRace(page, supabase);
@@ -1045,16 +1071,16 @@ test('a Race that fails while Lin types a run says so once the run ends', async 
   await page.locator('#inbox-trigger').click();
   await page.locator('#inbox-list [data-inbox-action="challenge"]').click();
   await expect.poll(() => gets).toBe(1);
-  await typeInto(page, text.slice(0, 12), '#typing-input', { delay: 90 });
+  await typeInto(page, text.slice(0, 12), '#typing-input');
   const failed = page.waitForResponse((response) => response.url().endsWith('/rpc/challenge_action') && response.status() === 503);
   answer();
   await failed;
-  await page.waitForTimeout(500);
+  await settleFrames(page);
   // Nothing appears beside the run.
   await expect(page.locator('#account-toast')).toBeHidden();
   await expect(page.locator('#challenge-toast')).toBeHidden();
   await expect(page.locator('#typing-status')).toHaveText('In progress');
-  await page.keyboard.type(text.slice(12), { delay: 90 });
+  await page.keyboard.type(text.slice(12));
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await expect(page.locator('#account-toast')).toBeVisible();
   await expect(page.locator('#account-feedback')).toHaveText('The ghost race didn’t start. Request failed (503).');
@@ -1125,7 +1151,7 @@ test('an inbox listing read before a ghost race was sent never offers that race 
   const [reply] = held;
   // Later polls stay held, so only that late listing can reach the inbox.
   supabase.challenges.held = [];
-  await typeInto(page, ada.passage, '#typing-input', { delay: 110 });
+  await typeInto(page, ada.passage, '#typing-input');
   await expect(page.locator('#ghost-result-status')).toHaveText('Sent to Ada.');
   await letGo(page, reply, 'list');
   await page.locator('#inbox-trigger').click();
@@ -1169,7 +1195,7 @@ test('a friend list that fails after a newer one arrived leaves the newer list a
   await openApp(page);
   await signInWithEmail(page, 'ada@stilltype.test');
   await chooseWords(page, 10);
-  await typeInto(page, await passageText(page), '#typing-input', { delay: 90 });
+  await typeInto(page, await passageText(page), '#typing-input');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   // The offer's first friend list is slow and then fails; the one asked for after it arrives at once.
   let fail;
@@ -1190,7 +1216,7 @@ test('a friend list that fails after a newer one arrived leaves the newer list a
   const failed = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/rpc/race_action'));
   fail();
   await failed;
-  await page.waitForTimeout(500);
+  await settleFrames(page);
   await expect(page.locator('#ghost-offer-error')).toHaveText('');
   await expect(page.locator('#ghost-friend option')).toHaveText(['Lin']);
   await expect(page.locator('#send-ghost')).toBeEnabled();
@@ -1280,13 +1306,13 @@ test('guests are never offered a challenge; the offer fits a narrow phone and an
   await page.setViewportSize({ width: 320, height: 720 });
   await openApp(page);
   await chooseWords(page, 10);
-  await typeInto(page, await passageText(page), '#typing-input', { delay: 20 });
+  await typeInto(page, await passageText(page), '#typing-input');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
   await expect(page.locator('#ghost-offer')).toBeHidden();
 
   await signInWithEmail(page, 'ada@stilltype.test');
   await chooseWords(page, 10);
-  await typeInto(page, await passageText(page), '#typing-input', { delay: 20 });
+  await typeInto(page, await passageText(page), '#typing-input');
   await expect(page.locator('#ghost-offer')).toBeVisible();
   await page.locator('#ghost-offer summary').click();
   await expect(page.locator('#ghost-offer-empty')).toBeVisible();

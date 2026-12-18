@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { ambiguities, split, testKey, testsInReport } from '../scripts/e2e-shards.mjs';
+import { ambiguities, recommendedShards, split, testKey, testsInReport } from '../scripts/e2e-shards.mjs';
 
 const make = (count, file = 'a.spec.js') => Array.from({ length: count }, (_, i) => ({ project: 'chromium', file, titles: [`test ${i}`] }));
 
@@ -95,4 +95,26 @@ test('no spec runs its tests as one ordered group, which a split by single tests
   const grouped = specs.filter((file) => /describe\.serial|mode:\s*['"](?:serial|default)['"]/.test(readFileSync(new URL(file, dir), 'utf8')));
 
   assert.deepEqual(grouped, [], 'scripts/e2e-shards.mjs must keep these groups in one shard before they can run in CI');
+});
+
+test('scoped auto shard count scales down for small specs and caps at maxTotal and test count', () => {
+  const small = make(5);
+  const smallDurations = Object.fromEntries(small.map((t) => [testKey(t), 5000]));
+
+  assert.equal(recommendedShards(small, smallDurations, 16, 120_000), 1);
+
+  const medium = make(14);
+  const mediumDurations = Object.fromEntries(medium.map((t) => [testKey(t), 40_000]));
+
+  assert.equal(recommendedShards(medium, mediumDurations, 16, 120_000), 5);
+
+  const huge = make(200);
+  const hugeDurations = Object.fromEntries(huge.map((t) => [testKey(t), 10_000]));
+
+  assert.equal(recommendedShards(huge, hugeDurations, 16, 120_000), 16);
+
+  const fewSlow = make(2);
+  const fewSlowDurations = Object.fromEntries(fewSlow.map((t) => [testKey(t), 200_000]));
+
+  assert.equal(recommendedShards(fewSlow, fewSlowDurations, 16, 120_000), 2);
 });

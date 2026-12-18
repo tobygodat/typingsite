@@ -26,19 +26,27 @@ const storedImage = (page) => page.evaluate(() => new Promise((resolve, reject) 
   };
 }));
 
-// A solid PNG of one grey, drawn by the page itself.
-const solidImage = async (page, grey) => ({
-  name: `grey-${grey}.png`,
-  mimeType: 'image/png',
-  buffer: Buffer.from(await page.evaluate((value) => {
-    const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 48 });
-    const context = canvas.getContext('2d');
-    context.fillStyle = `rgb(${value} ${value} ${value})`;
-    context.fillRect(0, 0, 64, 48);
+// A solid PNG of one grey, drawn by the page itself and cached per worker so repeated cases skip canvas encoding.
+const solidCache = new Map();
 
-    return canvas.toDataURL('image/png').split(',')[1];
-  }, grey), 'base64'),
-});
+const solidImage = async (page, grey) => {
+  if (!solidCache.has(grey)) {
+    solidCache.set(grey, {
+      name: `grey-${grey}.png`,
+      mimeType: 'image/png',
+      buffer: Buffer.from(await page.evaluate((value) => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 48 });
+        const context = canvas.getContext('2d');
+        context.fillStyle = `rgb(${value} ${value} ${value})`;
+        context.fillRect(0, 0, 64, 48);
+
+        return canvas.toDataURL('image/png').split(',')[1];
+      }, grey), 'base64'),
+    });
+  }
+
+  return solidCache.get(grey);
+};
 
 async function pickImage(page, file) {
   await openSettings(page, 'appearance');
@@ -229,70 +237,74 @@ const VIEWPORTS = [['desktop', { width: 1280, height: 800 }], ['tablet', { width
 // Every dot, or the whole picture, at full strength: a white image, or a black one where light themes invert it.
 const brightestImage = async (page) => solidImage(page, await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme === 'light') ? 0 : 255);
 
-for (const [label, viewport] of VIEWPORTS) {
-  for (const mode of ['dark', 'light']) {
-    test(`${mode}, ${label}: at full height the picture runs on behind the passage, the hints and the footer with no hole`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ colorScheme: mode });
-      await openApp(page);
-      await pickImage(page, await brightestImage(page));
-      await chooseSetting(page, 'wallpaper-style', 'regular');
-      await expect(layer(page)).toHaveAttribute('data-style', 'regular');
-      await page.locator('#wallpaper-reach').fill('100');
-      await closeSettings(page);
-      await chooseWords(page, 25);
-      await expect.poll(() => opacity(page)).toBe(1);
+for (const mode of ['dark', 'light']) {
+  test(`${mode}: at full height the picture runs on behind the passage, the hints and the footer with no hole across viewports`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: mode });
+    await openApp(page);
+    await pickImage(page, await brightestImage(page));
+    await chooseSetting(page, 'wallpaper-style', 'regular');
+    await expect(layer(page)).toHaveAttribute('data-style', 'regular');
+    await page.locator('#wallpaper-reach').fill('100');
+    await closeSettings(page);
+    await chooseWords(page, 25);
 
-      // A strip down the left edge of the page, beside the side bar where there is one and nothing is drawn over the
-      // layer, from the top of the reading band to the bottom of the footer: how far each row is from the bare ground.
-      const span = await page.evaluate(() => {
-        const rects = [...document.querySelectorAll('#typing-form, .shortcut-row, .site-footer > *')].flatMap((node) => {
-          const rect = node.getBoundingClientRect();
+    for (const [label, viewport] of VIEWPORTS) {
+      await test.step(label, async () => {
+        await page.setViewportSize(viewport);
+        await expect.poll(() => opacity(page)).toBe(1);
 
-          return rect.height ? [rect] : [];
+        // A strip down the left edge of the page, beside the side bar where there is one and nothing is drawn over the
+        // layer, from the top of the reading band to the bottom of the footer: how far each row is from the bare ground.
+        const span = await page.evaluate(() => {
+          const rects = [...document.querySelectorAll('#typing-form, .shortcut-row, .site-footer > *')].flatMap((node) => {
+            const rect = node.getBoundingClientRect();
+
+            return rect.height ? [rect] : [];
+          });
+
+          const zone = document.querySelector('.dock-zone');
+          const bar = zone.getBoundingClientRect();
+
+          return { left: getComputedStyle(zone).position === 'fixed' ? bar.right : 0, top: Math.min(...rects.map((rect) => rect.top)), bottom: Math.max(...rects.map((rect) => rect.bottom)) };
         });
 
-        const zone = document.querySelector('.dock-zone');
-        const bar = zone.getBoundingClientRect();
+        const clip = { x: Math.round(span.left) + 2, y: Math.round(span.top), width: 4, height: Math.round(span.bottom - span.top) };
+        const shown = await page.screenshot({ clip });
+        await layer(page).evaluate((node) => { node.style.visibility = 'hidden'; });
+        const bare = await page.screenshot({ clip });
+        await layer(page).evaluate((node) => { node.style.visibility = ''; });
 
-        return { left: getComputedStyle(zone).position === 'fixed' ? bar.right : 0, top: Math.min(...rects.map((rect) => rect.top)), bottom: Math.max(...rects.map((rect) => rect.bottom)) };
+        const rows = await page.evaluate(async ([a, b, width]) => {
+          const pixels = async (png) => {
+            const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+            const context = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }).getContext('2d');
+            context.drawImage(bitmap, 0, 0);
+
+            return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+          };
+
+          const [left, right] = await Promise.all([pixels(a), pixels(b)]);
+          const out = [];
+
+          for (let i = 0; i < left.length; i++) {
+            if (i % 4 === 3) continue;
+            const row = Math.floor(i / 4 / width);
+            out[row] = Math.max(out[row] ?? 0, Math.abs(left[i] - right[i]));
+          }
+
+          return out;
+        }, [shown.toString('base64'), bare.toString('base64'), clip.width]);
+
+        expect(rows[0], 'the picture reaches the top of the reading band').toBeGreaterThan(40);
+        // The fade only ever lightens the picture downwards: a hole would drop towards the ground and come back.
+        let faintest = rows[0];
+        rows.forEach((row, y) => {
+          expect(row, `row ${clip.y + y} comes back after fading to ${faintest}`).toBeLessThanOrEqual(faintest + 3);
+          faintest = Math.min(faintest, row);
+        });
       });
-
-      const clip = { x: Math.round(span.left) + 2, y: Math.round(span.top), width: 4, height: Math.round(span.bottom - span.top) };
-      const shown = await page.screenshot({ clip });
-      await layer(page).evaluate((node) => { node.style.visibility = 'hidden'; });
-      const bare = await page.screenshot({ clip });
-
-      const rows = await page.evaluate(async ([a, b, width]) => {
-        const pixels = async (png) => {
-          const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-          const context = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }).getContext('2d');
-          context.drawImage(bitmap, 0, 0);
-
-          return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-        };
-
-        const [left, right] = await Promise.all([pixels(a), pixels(b)]);
-        const out = [];
-
-        for (let i = 0; i < left.length; i++) {
-          if (i % 4 === 3) continue;
-          const row = Math.floor(i / 4 / width);
-          out[row] = Math.max(out[row] ?? 0, Math.abs(left[i] - right[i]));
-        }
-
-        return out;
-      }, [shown.toString('base64'), bare.toString('base64'), clip.width]);
-
-      expect(rows[0], 'the picture reaches the top of the reading band').toBeGreaterThan(40);
-      // The fade only ever lightens the picture downwards: a hole would drop towards the ground and come back.
-      let faintest = rows[0];
-      rows.forEach((row, y) => {
-        expect(row, `row ${clip.y + y} comes back after fading to ${faintest}`).toBeLessThanOrEqual(faintest + 3);
-        faintest = Math.min(faintest, row);
-      });
-    });
-  }
+    }
+  });
 }
 
 // The top bar is no slab: at full height the picture runs on behind the wordmark, the screens and the corner, the
@@ -411,23 +423,6 @@ const over = ([r, g, b, a], under) => [r, g, b].map((value, i) => value * a + un
 // unnecessary): either way the letters and the mistyped letters on their tint keep their contrast. The caret stays
 // bare.
 const STYLES = ['dither', 'regular', 'gradient'];
-const CASES = VIEWPORTS.flatMap(([label, viewport]) => STYLES.map((style) => [label, viewport, style]));
-
-const largestDifference = (page, pairs) => page.evaluate(async (list) => {
-  const pixels = async (png) => {
-    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-    const context = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }).getContext('2d');
-    context.drawImage(bitmap, 0, 0);
-
-    return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-  };
-
-  return Promise.all(list.map(async ([a, b]) => {
-    const [left, right] = await Promise.all([pixels(a), pixels(b)]);
-
-    return left.reduce((most, value, i) => Math.max(most, Math.abs(value - right[i])), 0);
-  }));
-}, pairs.map(([a, b]) => [a.toString('base64'), b.toString('base64')]));
 
 async function passageContrast(page) {
   // The lines of letters on screen: the display's box also holds the rule and controls below them.
@@ -452,14 +447,16 @@ async function passageContrast(page) {
   const shot = await page.screenshot({ clip: box });
   await Promise.all([hide, bare].map((tag) => tag.evaluate((node) => node.remove())));
 
-  const { grounds, inks, outline, caret } = await page.evaluate(async (png) => {
-    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-    const context = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }).getContext('2d');
-    context.drawImage(bitmap, 0, 0);
-    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-    const seen = new Map();
+  // Decode each screenshot once in a single round-trip; only decode `outlined` when a halo is active.
+  const { grounds, inks, outline, caret, painted } = await page.evaluate(async ([shotPng, outlinedPng]) => {
+    const pixels = async (png) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const context = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }).getContext('2d');
+      context.drawImage(bitmap, 0, 0);
 
-    for (let i = 0; i < data.length; i += 4) seen.set(`${data[i]},${data[i + 1]},${data[i + 2]}`, [data[i], data[i + 1], data[i + 2]]);
+      return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    };
+
     const probe = document.body.appendChild(document.createElement('i'));
 
     const color = (value) => {
@@ -481,8 +478,26 @@ async function passageContrast(page) {
 
     probe.remove();
 
-    return { grounds: [...seen.values()], inks, outline, caret: { shadow: caret.boxShadow, outline: caret.outlineStyle } };
-  }, shot.toString('base64'));
+    const [data, outlinedData] = await Promise.all([pixels(shotPng), outline ? pixels(outlinedPng) : Promise.resolve(null)]);
+    const seen = new Set();
+    let painted = 0;
+
+    for (let i = 0; i < data.length; i += 4) {
+      seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+
+      if (outlinedData) {
+        for (let c = 0; c < 4; c += 1) {
+          const diff = Math.abs(outlinedData[i + c] - data[i + c]);
+
+          if (diff > painted) painted = diff;
+        }
+      }
+    }
+
+    const grounds = [...seen].map((rgb) => [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255]);
+
+    return { grounds, inks, outline, caret: { shadow: caret.boxShadow, outline: caret.outlineStyle }, painted };
+  }, [shot.toString('base64'), outlined.toString('base64')]);
 
   expect(caret, 'the caret has no ring').toEqual({ shadow: 'none', outline: 'none' });
 
@@ -493,7 +508,6 @@ async function passageContrast(page) {
     expect(outline.under, 'outline under the letter').toBe(true);
     // Where the picture strays furthest from the ground behind the letters, the outline paints it back to the ground.
     // How far that is depends on the theme, the style and the dim, so compare with the picture rather than a number.
-    const [painted] = await largestDifference(page, [[outlined, shot]]);
     const strays = Math.max(...grounds.map((pixel) => Math.max(...pixel.map((value, i) => Math.abs(value - inks['--ground'][i])))));
     expect(painted, 'the outline paints the ground over the picture').toBeGreaterThanOrEqual(strays * 0.85);
   }
@@ -512,54 +526,66 @@ async function passageContrast(page) {
 for (const theme of [...DARK_THEMES, ...LIGHT_THEMES]) {
   const mode = DARK_THEMES.includes(theme) ? 'dark' : 'light';
 
-  for (const [label, viewport, style] of CASES) {
-    test(`${theme} theme, ${label}, ${style}: at full height the passage and mistakes keep their contrast over the brightest image, outlined where they need it, the caret bare`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ colorScheme: mode });
-      await openApp(page);
-      await chooseSetting(page, `${mode}-theme`, theme);
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await pickImage(page, await brightestImage(page));
+  test(`${theme} theme: at full height the passage and mistakes keep their contrast over the brightest image across styles and viewports, outlined where they need it, the caret bare`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.emulateMedia({ colorScheme: mode });
+    await openApp(page);
+    await chooseSetting(page, `${mode}-theme`, theme);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await pickImage(page, await brightestImage(page));
+    await page.locator('#wallpaper-reach').fill('100');
+    await closeSettings(page);
+    await chooseWords(page, 25);
 
+    for (const style of STYLES) {
       if (style !== 'dither') {
         await chooseSetting(page, 'wallpaper-style', style);
         await page.locator('#wallpaper-blur').fill(await page.locator('#wallpaper-blur').getAttribute('max'));
         await expect(layer(page)).toHaveAttribute('data-style', style);
+        await closeSettings(page);
       }
 
-      await page.locator('#wallpaper-reach').fill('100');
-      await closeSettings(page);
-      await chooseWords(page, 25);
-      await expect.poll(() => opacity(page)).toBe(1);
-      expect(await passageContrast(page), 'outlined over the brightest image').toBe(true);
+      for (const [label, viewport] of VIEWPORTS) {
+        await test.step(`${style}, ${label}`, async () => {
+          await page.setViewportSize(viewport);
+          await expect.poll(() => opacity(page)).toBe(1);
+          expect(await passageContrast(page), 'outlined over the brightest image').toBe(true);
 
-      await page.locator('#typing-input').focus();
-      await page.keyboard.type((await passageText(page)).slice(0, 3));
-      await expect.poll(() => opacity(page)).toBe(0.25);
-      await passageContrast(page);
-    });
-  }
+          await page.locator('#typing-input').focus();
+          await page.keyboard.type((await passageText(page)).slice(0, 3));
+          await expect.poll(() => opacity(page)).toBe(0.25);
+          await passageContrast(page);
+
+          await page.keyboard.press('Escape');
+          await expect(page.locator('body')).toHaveAttribute('data-running', 'false');
+        });
+      }
+    }
+  });
 }
 
 for (const mode of ['dark', 'light']) {
-  for (const style of STYLES) {
-    test(`${mode}, ${style}: over a quiet image at full height nothing is outlined`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: mode });
-      await openApp(page);
-      // The opposite of the brightest: black behind light letters, white behind dark ones (or no dither dots).
-      await pickImage(page, await solidImage(page, mode === 'dark' ? 0 : 255));
+  test(`${mode}: over a quiet image at full height nothing is outlined across styles`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: mode });
+    await openApp(page);
+    // The opposite of the brightest: black behind light letters, white behind dark ones (or no dither dots).
+    await pickImage(page, await solidImage(page, mode === 'dark' ? 0 : 255));
+    await page.locator('#wallpaper-reach').fill('100');
+    await closeSettings(page);
+    await chooseWords(page, 25);
 
-      if (style !== 'dither') {
-        await chooseSetting(page, 'wallpaper-style', style);
-        await expect(layer(page)).toHaveAttribute('data-style', style);
-      }
+    for (const style of STYLES) {
+      await test.step(style, async () => {
+        if (style !== 'dither') {
+          await chooseSetting(page, 'wallpaper-style', style);
+          await expect(layer(page)).toHaveAttribute('data-style', style);
+          await closeSettings(page);
+        }
 
-      await page.locator('#wallpaper-reach').fill('100');
-      await closeSettings(page);
-      await chooseWords(page, 25);
-      await expect.poll(() => opacity(page)).toBe(1);
-      await expect(page.locator('[data-halo]')).toHaveCount(0);
-      expect(await passageContrast(page)).toBe(false);
-    });
-  }
+        await expect.poll(() => opacity(page)).toBe(1);
+        await expect(page.locator('[data-halo]')).toHaveCount(0);
+        expect(await passageContrast(page)).toBe(false);
+      });
+    }
+  });
 }

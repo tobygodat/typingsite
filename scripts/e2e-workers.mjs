@@ -11,3 +11,8 @@ export function workersFor(cores, load) {
 
   return Math.min(ceiling, Math.max(Math.min(FLOOR, ceiling), idle));
 }
+
+// CI runners are dedicated to one job, so Chromium uses every core instead of leaving a third idle.
+export function ciWorkers(cores) {
+  return Math.max(1, cores);
+}

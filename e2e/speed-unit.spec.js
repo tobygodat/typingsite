@@ -13,30 +13,47 @@ async function shot(page, testInfo, name) {
 }
 
 // Types like a person, roughly 60–90 wpm: uneven gaps between keys, a beat after some spaces, and
-// one slip corrected with Backspace. Seeded, so a run is repeatable.
-async function typeHumanly(page, text, { seed = 7, slip = true } = {}) {
+// one slip corrected with Backspace. Seeded, so a run is repeatable. Uses Playwright's clock when installed.
+async function typeHumanly(page, text, { seed = 7, slip = true, clock = false } = {}) {
   let state = seed;
   const random = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648;
   const words = text.match(/\S+\s*|\s+/g) || [];
   const slipAt = slip ? Math.floor(words.length * 0.4) : -1;
 
+  if (clock) await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+
   for (const [index, word] of words.entries()) {
     if (index === slipAt && /^[a-z]/.test(word)) {
       await page.keyboard.type(word[0] === 'e' ? 'r' : 'e');
-      await page.waitForTimeout(220);
+
+      if (clock) await page.clock.fastForward(220);
+      else await page.waitForTimeout(220);
       await page.keyboard.press('Backspace');
     }
 
-    // Each word at its own pace (one driver call per word keeps the pace steady on a busy machine).
-    await page.keyboard.type(word, { delay: 70 + random() * 90 });
+    if (clock) {
+      const gap = 70 + random() * 90;
 
-    if (random() < 0.35) await page.waitForTimeout(80 + random() * 220);
+      for (const char of word) {
+        await page.keyboard.type(char);
+        await page.clock.fastForward(gap);
+      }
+
+      if (random() < 0.35) await page.clock.fastForward(80 + random() * 220);
+    } else {
+      // Each word at its own pace (one driver call per word keeps the pace steady on a busy machine).
+      await page.keyboard.type(word, { delay: 70 + random() * 90 });
+
+      if (random() < 0.35) await page.waitForTimeout(80 + random() * 220);
+    }
   }
+
+  if (clock) await page.clock.resume();
 }
 
-async function typeRun(page, seed) {
+async function typeRun(page, seed, options) {
   await page.locator('#typing-input').focus();
-  await typeHumanly(page, await passageText(page), { seed });
+  await typeHumanly(page, await passageText(page), { seed, ...options });
   await expect(page.locator('body')).toHaveAttribute('data-view', 'results');
 }
 
@@ -59,10 +76,11 @@ const parseSigned = (text) => {
 };
 
 test('cpm changes only the display: the run card, best, graph and Progress read in it, and switch back', async ({ page }, testInfo) => {
+  await page.clock.install();
   await page.emulateMedia({ colorScheme: 'dark' });
   await openApp(page);
   await chooseWords(page, 10);
-  await typeRun(page, 11);
+  await typeRun(page, 11, { clock: true });
   const first = Number(await page.locator('#result-wpm').textContent());
   expect(first).toBeGreaterThanOrEqual(40);
   expect(first).toBeLessThanOrEqual(110);
@@ -89,7 +107,7 @@ test('cpm changes only the display: the run card, best, graph and Progress read 
 
   // Same conditions, so the same best: the headline compares in cpm.
   await page.locator('#run-again').click();
-  await typeRun(page, 29);
+  await typeRun(page, 29, { clock: true });
   const second = Number(await page.locator('#result-wpm').textContent());
   const accuracy = await page.locator('#result-accuracy').textContent();
   expect(second % 5).toBe(0);
@@ -125,13 +143,14 @@ test('cpm changes only the display: the run card, best, graph and Progress read 
 });
 
 test('light theme: the run card and the palette command in cpm', async ({ page }, testInfo) => {
+  await page.clock.install();
   await page.emulateMedia({ colorScheme: 'light' });
   await openApp(page);
   await chooseWords(page, 10);
   await command(page, 'speed unit · cpm');
   await expect(page.locator('#live-stats [data-speed-unit]')).toHaveText('cpm');
   await page.locator('#typing-input').focus();
-  await typeRun(page, 5);
+  await typeRun(page, 5, { clock: true });
   const value = Number(await page.locator('#result-wpm').textContent());
   expect(value % 5).toBe(0);
   expect(value / 5).toBeGreaterThanOrEqual(40);
@@ -167,7 +186,7 @@ test('live speed and the ghost pacer read in the chosen unit', async ({ page }) 
 
   await expect(page.locator('#live-stats [data-speed-unit]')).toHaveText('cpm');
   const text = await passageText(page);
-  await typeInto(page, text.slice(0, 14), '#typing-input', { delay: 150 });
+  await typeInto(page, text.slice(0, 14), '#typing-input', { delay: 80 });
   await expect(page.locator('#live-wpm')).toHaveText(/^\d+$/);
   expect(Number(await page.locator('#live-wpm').textContent()) % 5).toBe(0);
 
@@ -404,6 +423,7 @@ async function member(browser, supabase, email) {
 test('an online race’s results and its inbox entry read in the chosen unit', async ({ page, browser, supabase }) => {
   supabase.addUser('host@stilltype.test');
   supabase.addUser('lin@stilltype.test');
+  supabase.races.countdownMs = 500;
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
   await openView(page, 'Challenge');
@@ -498,6 +518,7 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['narrow
     test.use({ viewport, ...phone });
 
     test('three- and four-digit cpm figures fit without sideways scroll', async ({ page }, testInfo) => {
+      await page.clock.install();
       await page.emulateMedia({ colorScheme: 'dark' });
       await openApp(page);
       await chooseWords(page, 10);
@@ -508,10 +529,10 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['narrow
       await page.keyboard.press('Escape');
       await page.locator('#typing-input').focus();
       const text = await passageText(page);
-      await typeHumanly(page, text.slice(0, 16), { seed: 3, slip: false });
+      await typeHumanly(page, text.slice(0, 16), { seed: 3, slip: false, clock: true });
       await expect(page.locator('#live-wpm')).toHaveText(/^\d{2,}$/);
       expect(await overflow(page)).toBeLessThanOrEqual(0);
-      await typeHumanly(page, text.slice(16), { seed: 17 });
+      await typeHumanly(page, text.slice(16), { seed: 17, clock: true });
       await expect(page.locator('#run-card')).toBeVisible();
       const cpm = Number(await page.locator('#result-wpm').textContent());
       expect(cpm / 5).toBeGreaterThanOrEqual(40);
@@ -533,6 +554,7 @@ test.describe('narrow phone 320px, a two-minute run', () => {
   test.use({ viewport: { width: 320, height: 640 }, ...phone });
 
   test('a three-digit live cpm beside a three-digit timer fits mid-run', async ({ page }) => {
+    await page.clock.install();
     await openApp(page);
     await chooseMore(page, 'mode-time');
     await page.locator('#duration-options [data-length="120"]').click();
@@ -542,7 +564,7 @@ test.describe('narrow phone 320px, a two-minute run', () => {
     await chooseSetting(page, 'live-toggle', true);
     await page.keyboard.press('Escape');
     await page.locator('#typing-input').focus();
-    await typeHumanly(page, (await passageText(page)).slice(0, 30), { seed: 5, slip: false });
+    await typeHumanly(page, (await passageText(page)).slice(0, 30), { seed: 5, slip: false, clock: true });
     await expect(page.locator('body')).toHaveAttribute('data-running', 'true');
     await expect(page.locator('#live-wpm')).toHaveText(/^\d{3}$/);
     expect(Number(await page.locator('#timer').textContent())).toBeGreaterThanOrEqual(100);
@@ -602,6 +624,7 @@ test('a custom run too quick to time shows no rate in cpm, before or after a uni
 });
 
 test('new learning and composing surfaces follow cpm without changing their stored metrics', async ({ page }) => {
+  await page.clock.install();
   await openApp(page);
   await openSettings(page, 'practice');
   await chooseSetting(page, 'speed-unit', 'cpm');
@@ -611,7 +634,16 @@ test('new learning and composing surfaces follow cpm without changing their stor
   await expect(page.locator('#lesson-list')).not.toContainText(/\d+ wpm/);
   await openView(page, 'practice');
   await chooseMore(page, 'mode-compose');
-  await page.locator('#compose-input').pressSequentially('a quiet sentence has enough letters to measure the active typing speed', { delay: 100 });
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  const composeInput = page.locator('#compose-input');
+  await composeInput.focus();
+
+  for (const char of 'a quiet sentence has enough letters to measure the active typing speed') {
+    await page.keyboard.type(char);
+    await page.clock.fastForward(100);
+  }
+
+  await page.clock.resume();
   await page.locator('#compose-done').click();
   const cpm = Number(await page.locator('#compose-wpm').textContent());
   expect(cpm).toBeGreaterThan(0);
@@ -855,9 +887,10 @@ test('a unit synced mid-race applies at its end without holding back the race re
 
 // Speeds placed in attributes and SVG can't re-text in place; whatever draws them must redraw them.
 test('a unit change leaves no old unit in the word list, the speed graph or the Progress trend', async ({ page }) => {
+  await page.clock.install();
   await openApp(page);
   await chooseWords(page, 10);
-  await typeRun(page, 11);
+  await typeRun(page, 11, { clock: true });
   await openView(page, 'Progress');
   await openProgressView(page, 'Speed');
   await expect(page.locator('#progress-trend .trend-dot').first()).toBeAttached();

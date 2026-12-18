@@ -169,6 +169,7 @@ test('a challenge that arrives mid-run waits for the run to end, even with the c
 test('after a race both pick Rematch and the next race starts on its own, the pair keeps a tally, and either can add the other as a friend', async ({ page, browser, supabase }) => {
   supabase.addUser('host@stilltype.test');
   supabase.addUser('lin@stilltype.test');
+  supabase.races.countdownMs = 1000;
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
   await chooseMore(page, 'mode-quote');
@@ -246,18 +247,23 @@ test('after a race both pick Rematch and the next race starts on its own, the pa
     // A result outlives its room only so long: past the service's retention it has no Race again,
     // even when it lapses while the inbox is already open.
     await page.locator('#online-leave').click();
-    await page.evaluate(() => {
+
+    const until = await page.evaluate(() => {
       const key = Object.keys(localStorage).find((name) => name.startsWith('stilltype-inbox-v1:'));
       const entries = JSON.parse(localStorage.getItem(key));
+      const expireAt = Date.now() + 2000;
 
-      for (const entry of entries) if (entry.kind === 'result') entry.until = new Date(Date.now() + 4000).toISOString();
+      for (const entry of entries) if (entry.kind === 'result') entry.until = new Date(expireAt).toISOString();
       localStorage.setItem(key, JSON.stringify(entries));
+
+      return expireAt;
     });
+
     await page.reload();
     await page.locator('#inbox-trigger').click();
     const stale = page.locator('#inbox-list [data-inbox-action="result"]').first();
     await expect(stale).toBeVisible();
-    await page.waitForTimeout(4500);
+    await expect.poll(() => Date.now() > until + 50, { timeout: 5000 }).toBe(true);
     await stale.click();
     await expect(page.locator('#online-room')).toBeHidden();
     expect(supabase.races.rooms.size).toBe(2);
@@ -270,6 +276,7 @@ test('after a race both pick Rematch and the next race starts on its own, the pa
 test('a guest races again with the same seat and no new link and keeps no tally, and a host who closes the race ends the choice', async ({ page, browser, supabase }) => {
   test.setTimeout(180_000);
   supabase.addUser('host@stilltype.test');
+  supabase.races.countdownMs = 1000;
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
   await chooseMore(page, 'mode-quote');
@@ -317,6 +324,7 @@ test('a guest races again with the same seat and no new link and keeps no tally,
 
 test('a finished race still being watched leaves a practice run alone', async ({ page, browser, supabase }) => {
   supabase.addUser('host@stilltype.test');
+  supabase.races.countdownMs = 500;
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
   await chooseMore(page, 'mode-quote');
@@ -342,6 +350,7 @@ test('a finished race still being watched leaves a practice run alone', async ({
     await expect(page.locator('body')).toHaveAttribute('data-running', 'true');
 
     // No mouse moves from here: a pointer move brings the chrome back by design.
+    // Wait past one full CLOSED_WATCH_MS (3000 ms) poll cycle.
     const flips = await page.evaluate(() => new Promise((resolve) => {
       let count = 0;
       const watch = new MutationObserver(() => { if (document.body.dataset.running !== 'true') count += 1; });
@@ -358,6 +367,7 @@ test('a finished race still being watched leaves a practice run alone', async ({
 
 test('when the other racer leaves mid-race, this racer is told the race ended and stops sending', async ({ page, browser, supabase }) => {
   supabase.addUser('host@stilltype.test');
+  supabase.races.countdownMs = 500;
   await openApp(page);
   await signInWithEmail(page, 'host@stilltype.test');
   await chooseMore(page, 'mode-quote');

@@ -48,9 +48,10 @@ async function advance(page, ms) {
 // Ada hosts a race (a quote race, which ends with its passage rather than on the clock, unless `setup` picks another
 // practice setup first) and invites Lin's account, raced under `name`; both ready, and the race is on. With `clock`,
 // both pages run on Playwright's clock (onTestClock).
-async function pairInRace(page, browser, supabase, setup = () => chooseMore(page, 'mode-quote'), { clock = false, name = 'Lin' } = {}) {
+async function pairInRace(page, browser, supabase, setup = () => chooseMore(page, 'mode-quote'), { clock = false, name = 'Lin', countdownMs = 500 } = {}) {
   supabase.addUser('ada@stilltype.test');
   supabase.addUser('lin@stilltype.test');
+  supabase.races.countdownMs = countdownMs;
 
   if (clock) await onTestClock(page);
   await openApp(page);
@@ -80,23 +81,24 @@ async function pairInRace(page, browser, supabase, setup = () => chooseMore(page
 }
 
 // Both type the whole passage, Ada first, so Ada wins.
-async function typeBoth(page, lin, passage) {
-  await typeInto(page, passage, '#online-input', { delay: 20 });
-  await typeInto(lin, passage, '#online-input', { delay: 5 });
+async function typeBoth(page, lin, passage, { adaDelay = 0, linDelay = 0 } = {}) {
+  await typeInto(page, passage, '#online-input', adaDelay ? { delay: adaDelay } : undefined);
+  await typeInto(lin, passage, '#online-input', linDelay ? { delay: linDelay } : undefined);
   await expect(page.locator('#online-results')).toBeVisible({ timeout: 10000 });
   await expect(lin.locator('#online-results')).toBeVisible({ timeout: 10000 });
 }
 
 // A quote race between Ada and Lin, raced to its end.
-async function racePair(page, browser, supabase, options) {
-  const { context, lin, passage } = await pairInRace(page, browser, supabase, undefined, options);
-  await typeBoth(page, lin, passage);
+async function racePair(page, browser, supabase, options = {}) {
+  const { adaDelay, linDelay, ...pairOptions } = options;
+  const { context, lin, passage } = await pairInRace(page, browser, supabase, undefined, pairOptions);
+  await typeBoth(page, lin, passage, { adaDelay, linDelay });
 
   return { context, lin, passage };
 }
 
 test('under the results, Graph shows both racers\' speed and Replay plays the passage with both carets', async ({ page, browser, supabase }) => {
-  const { context, lin, passage } = await racePair(page, browser, supabase);
+  const { context, lin, passage } = await racePair(page, browser, supabase, { adaDelay: 6, linDelay: 2 });
 
   try {
     // Graph is the default: one chart, your line in the accent and theirs in the text colour.
@@ -136,7 +138,7 @@ test('under the results, Graph shows both racers\' speed and Replay plays the pa
     await page.locator('#online-replay-toggle').click();
     await expect(page.locator('#online-replay-toggle')).toHaveText('Play');
     const paused = await page.locator('#online-replay-display .char.correct').count();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(300);
     expect(await page.locator('#online-replay-display .char.correct').count()).toBe(paused);
     await page.locator('#online-replay-speed').click();
     await expect(page.locator('#online-replay-speed')).toHaveText('2×');
@@ -159,7 +161,7 @@ test('under the results, Graph shows both racers\' speed and Replay plays the pa
 // Switching the speed unit with the graph open redraws it: the point being read, and every point after, read in the
 // new unit at once.
 test('the duel readout fits a long name at 320 px and follows a speed unit switch at once', async ({ page, browser, supabase }) => {
-  const { context } = await racePair(page, browser, supabase, { name: 'Christopher Montgomery' });
+  const { context } = await racePair(page, browser, supabase, { name: 'Christopher Montgomery', adaDelay: 6, linDelay: 3 });
 
   try {
     await page.setViewportSize({ width: 320, height: 568 });
@@ -279,7 +281,7 @@ test('a race whose traces never come says so once the reads run out, and leaving
 
 test('a rematch while the last race’s traces are awaited ends those reads', async ({ page, browser, supabase }) => {
   supabase.races.dropTraces = true;
-  const { context, lin } = await racePair(page, browser, supabase, { clock: true });
+  const { context, lin } = await racePair(page, browser, supabase, { clock: true, countdownMs: 1500 });
 
   try {
     await expect(lin.locator('#online-review-wait')).toHaveText('Graph and Replay appear when both racers’ keystrokes arrive.');
@@ -295,15 +297,19 @@ test('a rematch while the last race’s traces are awaited ends those reads', as
 });
 
 // A timed race between Ada and Lin, each with the passage's first 20 keys on the service.
-async function twentyKeysEach(page, browser, supabase, options) {
+async function twentyKeysEach(page, browser, supabase, { duration = 6, ...options } = {}) {
+  supabase.races.duration = duration;
+
   const race = await pairInRace(page, browser, supabase, async () => {
     await chooseMore(page, 'mode-time');
     await page.locator('#duration-options [data-length="15"]').click();
   }, options);
 
   const room = [...supabase.races.rooms.values()].at(-1);
-  await typeInto(page, race.passage.slice(0, 20), '#online-input', { delay: 20 });
-  await typeInto(race.lin, race.passage.slice(0, 20), '#online-input', { delay: 20 });
+  await Promise.all([
+    typeInto(page, race.passage.slice(0, 20), '#online-input'),
+    typeInto(race.lin, race.passage.slice(0, 20), '#online-input'),
+  ]);
   // Both racers' 20 keys have reached the service, so the next progress Ada's tab sends is for a key typed after this.
   await expect.poll(() => room.players.map((player) => player.typed.length)).toEqual([20, 20]);
 
@@ -327,7 +333,7 @@ test('progress that reaches the service after a timed race’s clock still leave
       if (isProgress(route.request())) await gate;
       await route.fallback();
     });
-    await expect.poll(() => Date.now() > clockOut - 3000, { timeout: 20000 }).toBe(true);
+    await expect.poll(() => Date.now() > clockOut - 2500, { timeout: 20000 }).toBe(true);
     const held = page.waitForRequest(isProgress);
     await page.keyboard.type(passage[20]);
     expect((await held).postDataJSON().p_data).toMatchObject({ typed: passage.slice(0, 21), finished: false });
@@ -349,7 +355,7 @@ for (const reload of [false, true]) {
   test(`a racer the service finishes before her tab’s own clock runs out is told the time is up${reload ? ', after a reload' : ''}`, async ({ page, browser, supabase }) => {
     const snapshot = supabase.races.snapshot.bind(supabase.races);
     supabase.races.snapshot = (room, slot) => ({ ...snapshot(room, slot), serverNow: new Date(Date.now() - 5000).toISOString() });
-    const { context, passage, room, clockOut } = await twentyKeysEach(page, browser, supabase);
+    const { context, passage, room, clockOut } = await twentyKeysEach(page, browser, supabase, { duration: 7 });
 
     try {
       if (reload) {
@@ -411,7 +417,7 @@ test('keys typed after progress that reaches the service late aren’t counted, 
       if (isProgress(route.request())) await linGate;
       await route.fallback();
     });
-    await expect.poll(() => Date.now() > clockOut - 3000, { timeout: 20000 }).toBe(true);
+    await expect.poll(() => Date.now() > clockOut - 2500, { timeout: 20000 }).toBe(true);
     const held = page.waitForRequest(isProgress);
     await page.keyboard.type(passage[20]);
     await held;
@@ -484,7 +490,7 @@ for (const { name, failing = 0, dropTrace = false } of [
 
         return route.fallback();
       });
-      await expect.poll(() => Date.now() > clockOut - 3000, { timeout: 20000 }).toBe(true);
+      await expect.poll(() => Date.now() > clockOut - 2500, { timeout: 20000 }).toBe(true);
       const held = page.waitForRequest(isProgress);
       await page.keyboard.type(passage[20]);
       await held;
@@ -541,7 +547,7 @@ for (const lost of [0, 1, 2]) {
 
         return route.fallback();
       });
-      await expect.poll(() => Date.now() > clockOut - 3000, { timeout: 20000 }).toBe(true);
+      await expect.poll(() => Date.now() > clockOut - 2500, { timeout: 20000 }).toBe(true);
       const held = page.waitForRequest(isProgress);
       await page.keyboard.type(passage[20]);
       await held;
@@ -580,7 +586,7 @@ for (const lost of [0, 1, 2]) {
 // time as now ran its race clock seconds behind the service's: it counted down while the other racer typed, and the
 // service finished it before its own clock ran out. Each later reply bounds the start again, and the earliest counts.
 test('a rematch joined late races on the service’s clock, and both results still show Graph and Replay', async ({ page, browser, supabase }) => {
-  const { context, lin } = await racePair(page, browser, supabase);
+  const { context, lin } = await racePair(page, browser, supabase, { countdownMs: 1000 });
 
   try {
     await expect(page.locator('#online-review')).toBeVisible();
