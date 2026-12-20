@@ -31,6 +31,7 @@ interface QuickMatchOptions {
   busyElsewhere(): boolean;
   ownBest(): boolean;
   raceOwnBest(): void;
+  raceBots?(): void;
 }
 
 type TimedEvent = Extract<QueueEvent, { now: number }>;
@@ -132,13 +133,15 @@ export function createQuickMatch() {
       if ('enter' in effect) { options?.enterRoom(effect.enter); state = queueStep(state, { type: 'entered' }).state; }
 
       if ('raceBest' in effect) options?.raceOwnBest();
+
+      if ('raceBots' in effect) options?.raceBots?.();
     }
 
     if (!queued(state)) notice = '';
     render();
   }
 
-  function press(action: 'toggle' | 'keep' | 'best') {
+  function press(action: 'toggle' | 'keep' | 'best' | 'bots') {
     if (!options || disposed) return;
 
     if (action === 'keep') { dispatch({ type: 'keep-waiting' });
@@ -148,6 +151,18 @@ export function createQuickMatch() {
     if (action === 'best') { dispatch({ type: 'race-best' });
 
  return; }
+
+    if (action === 'bots') {
+      if (options.busyElsewhere()) {
+        flushSync(() => view.publish({ ...view.getSnapshot(), status: 'Leave your current race first.' }));
+
+        return;
+      }
+
+      dispatch({ type: 'race-bots' });
+
+      return;
+    }
 
     if (!getSession()) { options.signIn();
 
@@ -226,8 +241,11 @@ export function QuickMatch({ controller }: { controller: QuickMatchController })
     {view.gauge && <Gauge gauge={view.gauge} />}
     {!view.signedIn && <p className="quick-match-rating">Online races and saved friends</p>}
     <p className="quick-match-setup" data-quick-part="setup">{STANDARD_SETUP}</p>
-    <button className={`btn ${view.searching || !view.signedIn ? 'btn-secondary' : 'btn-primary'} quick-match-go`} type="button" data-quick="toggle" data-quick-part="toggle" onClick={() => controller.press('toggle')}>{view.signedIn ? view.label : 'Sign in'}</button>
+    <div className="quick-match-actions">
+      <button className={`btn ${view.searching || !view.signedIn ? 'btn-secondary' : 'btn-primary'} quick-match-go`} type="button" data-quick="toggle" data-quick-part="toggle" onClick={() => controller.press('toggle')}>{view.signedIn ? view.label : 'Sign in'}</button>
+      <button className="btn btn-ghost btn-sm quick-match-bots" type="button" data-quick="bots-now" hidden={view.searching} onClick={() => controller.press('bots')}>Race bots</button>
+    </div>
     <p className="online-copy quick-match-status" role="status" data-quick-part="status">{view.status}</p>
-    <div className="online-actions quick-match-lonely" data-quick-part="lonely" hidden={!view.lonely}><button className="btn btn-ghost btn-sm" type="button" data-quick="keep" onClick={() => controller.press('keep')}>Keep waiting</button><button className="btn btn-ghost btn-sm" type="button" data-quick="best" data-quick-part="best" hidden={!view.best} onClick={() => controller.press('best')}>Race your best run</button></div>
+    <div className="online-actions quick-match-lonely" data-quick-part="lonely" hidden={!view.lonely}><button className="btn btn-primary btn-sm" type="button" data-quick="bots" onClick={() => controller.press('bots')}>Race bots</button><button className="btn btn-ghost btn-sm" type="button" data-quick="keep" onClick={() => controller.press('keep')}>Keep waiting</button><button className="btn btn-ghost btn-sm" type="button" data-quick="best" data-quick-part="best" hidden={!view.best} onClick={() => controller.press('best')}>Race your best run</button></div>
   </section>;
 }

@@ -5,7 +5,7 @@ import { raceSetupText } from './race-options.js';
 import { Component, createRef, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { OnlineRaceController } from './online-race.js';
-import { roomStatus } from './online-race.js';
+import { isBotRoom, roomStatus } from './online-race.js';
 import type { Friend, RacePlayer, RaceRoom } from './multiplayer.js';
 import { QuickMatch } from './quick-match-view.js';
 import { ChallengePeople } from './challenge-people-view.js';
@@ -166,21 +166,47 @@ function Score({ player, outcome, mine, children }: { player: RacePlayer; outcom
 
 const Check = () => <svg className="duel-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>;
 
+const PLACE_LABELS = ['1st', '2nd', '3rd', '4th'];
+
 function Results({ controller, room }: Props & { room: RaceRoom }) {
   const view = useOnline(controller);
-  const me = room.players?.find((player) => player.slot === room.selfSlot);
-  const opponent = room.players?.find((player) => player.slot !== room.selfSlot);
+  const players = room.players ?? [];
+  const me = players.find((player) => player.slot === room.selfSlot);
+  const opponent = players.find((player) => player.slot !== room.selfSlot);
 
   if (!me || !opponent) return <section id="online-results" className="race-duel" hidden aria-label="Race results" />;
+
+  if (players.length > 2) {
+    const standings = [...players].sort((a, b) => (b.wpm ?? 0) - (a.wpm ?? 0) || (b.accuracy ?? 0) - (a.accuracy ?? 0) || a.slot - b.slot);
+
+    return <section id="online-results" className="race-duel race-standings" hidden={room.status !== 'finished'} aria-label="Race results">
+      <ol className="standings-list">
+        {standings.map((player, index) => {
+          const isMe = player.slot === room.selfSlot;
+
+          return <li key={player.slot} className="standings-row" data-self={isMe ? '' : undefined} data-outcome={player.outcome || undefined}>
+            <span className="standings-place num">{PLACE_LABELS[index] ?? `${index + 1}th`}</span>
+            <strong className="standings-name">{isMe ? 'You' : player.name}</strong>
+            <span className="standings-speed num"><strong>{formatSpeed(player.wpm || 0, { bare: true })}</strong> <span className="standings-unit">{unitText('{unit}')}</span></span>
+            <span className="standings-acc num">{player.accuracy ?? 100}%</span>
+          </li>;
+        })}
+      </ol>
+      <div className="standings-actions"><button id="online-rematch" className="btn btn-primary" type="button" onClick={controller.rematch}>New bot race</button></div>
+      {view.controllers && <RaceReview controller={view.controllers.review} />}
+    </section>;
+  }
+
+  const botMatch = isBotRoom(room);
   const mine = room.quick ? cardOutcome(me) : raceOutcome(me, opponent);
   const theirs = room.quick ? cardOutcome(opponent) : raceOutcome(opponent, me);
-  const tally = me.account && opponent.account ? tallyView(room.tally, mine === 'won' ? 'won' : theirs === 'won' ? 'lost' : 'tied') : null;
-  const controls = rematchControls(me, opponent);
+  const tally = !botMatch && me.account && opponent.account ? tallyView(room.tally, mine === 'won' ? 'won' : theirs === 'won' ? 'lost' : 'tied') : null;
+  const controls = botMatch ? { mine: 'ready', theirs: 'waiting', starting: false } : rematchControls(me, opponent);
 
   return <section id="online-results" className="race-duel" hidden={room.status !== 'finished'} aria-label="Race results">
-    <div className="duel-scores"><Score player={me} outcome={mine} mine><button id="online-rematch" className="btn btn-primary duel-rematch" type="button" data-state={controls.mine} aria-pressed={controls.mine === 'chosen'} aria-disabled={view.busy || controls.mine === 'inactive' || undefined} onClick={controller.rematch}><Check />Rematch</button></Score>
+    <div className="duel-scores"><Score player={me} outcome={mine} mine><button id="online-rematch" className="btn btn-primary duel-rematch" type="button" data-state={controls.mine} aria-pressed={controls.mine === 'chosen'} aria-disabled={view.busy || controls.mine === 'inactive' || undefined} onClick={controller.rematch}><Check />{botMatch ? 'New bot race' : 'Rematch'}</button></Score>
       <div className="duel-middle"><p id="online-tally" className="duel-tally num" hidden={!tally} aria-label={tally ? `You ${tally.mine}, ${opponent.name} ${tally.theirs}` : undefined}><span className={tally?.raised === 'mine' ? 'is-raised' : undefined}>{tally?.mine}</span><span aria-hidden="true">–</span><span className={tally?.raised === 'theirs' ? 'is-raised' : undefined}>{tally?.theirs}</span></p><p id="online-starting" className="duel-starting" role="status" hidden={!controls.starting}>Starting</p></div>
-      <Score player={opponent} outcome={theirs}><p id="online-their-rematch" className="duel-their-rematch" role="status" data-state={controls.theirs} aria-label={controls.theirs === 'left' ? `${opponent.name} left` : `${opponent.name} ${controls.theirs === 'chosen' ? 'picked' : 'hasn’t picked'} Rematch`}><Check /><span>{controls.theirs === 'left' ? 'left' : 'Rematch'}</span></p></Score>
+      <Score player={opponent} outcome={theirs}>{!botMatch && <p id="online-their-rematch" className="duel-their-rematch" role="status" data-state={controls.theirs} aria-label={controls.theirs === 'left' ? `${opponent.name} left` : `${opponent.name} ${controls.theirs === 'chosen' ? 'picked' : 'hasn’t picked'} Rematch`}><Check /><span>{controls.theirs === 'left' ? 'left' : 'Rematch'}</span></p>}</Score>
     </div>
     {view.controllers && <RaceReview controller={view.controllers.review} />}
     <div id="online-review-wait" className="duel-review duel-review-wait" hidden={!view.reviewNote} data-state={view.reviewState}><p id="online-review-note" className="duel-review-note">{view.reviewNote}</p></div>

@@ -21,9 +21,9 @@ export interface PairedQueueReply { state: 'paired'; roomId: string; seat?: numb
 
 export type QueueReply<Paired extends PairedQueueReply = PairedQueueReply> = Paired | { state: 'waiting' };
 
-export type QueueEvent<Paired extends PairedQueueReply = PairedQueueReply> = { type: 'press' | 'leave' | 'race-best' | 'entered' } | { type: 'keep-waiting' | 'tick'; now: number } | { type: 'reply'; ticket: number; result?: QueueReply<Paired>; now: number } | { type: 'fail'; ticket: number; unavailable?: boolean; message: string };
+export type QueueEvent<Paired extends PairedQueueReply = PairedQueueReply> = { type: 'press' | 'leave' | 'race-best' | 'race-bots' | 'entered' } | { type: 'keep-waiting' | 'tick'; now: number } | { type: 'reply'; ticket: number; result?: QueueReply<Paired>; now: number } | { type: 'fail'; ticket: number; unavailable?: boolean; message: string };
 
-export type QueueEffect<Paired extends PairedQueueReply = PairedQueueReply> = { send: 'queue' | 'unqueue'; ticket: number } | { raceBest: true } | { poll: number; ticket: number } | { enter: Paired };
+export type QueueEffect<Paired extends PairedQueueReply = PairedQueueReply> = { send: 'queue' | 'unqueue'; ticket: number } | { raceBest: true } | { raceBots: true } | { poll: number; ticket: number } | { enter: Paired };
 
 // Quick match: a signed-in player waits for another at a close race rating, and the service turns the
 // pair into an ordinary two-player race room on the standard setup. The service pairs, checks the traces
@@ -323,6 +323,8 @@ export function queueStep<Paired extends PairedQueueReply = PairedQueueReply>(st
       return queued(state) ? stop() : same(state);
     case 'race-best':
       return state.phase === 'lonely' ? stop([{ raceBest: true }]) : same(state);
+    case 'race-bots':
+      return queued(state) ? stop([{ raceBots: true }]) : state.phase === 'paired' ? same(state) : same({ phase: 'idle', ticket: state.ticket }, [{ raceBots: true }]);
     case 'keep-waiting':
       return state.phase === 'lonely' ? same({ ...state, phase: 'waiting', since: event.now }) : same(state);
     case 'tick':
