@@ -66,6 +66,7 @@ export const defaultPreferences: Preferences = {
   typingMotion: 'spring',
   caretGlide: CARET_GLIDE.default,
   tape: false,
+  arenaMode: false,
   // Where the screens are listed: a quiet bar across the top, or a side bar. Display only.
   navigation: 'top',
   liveMetrics: false,
@@ -158,6 +159,7 @@ export function validPreferences(value: HistoricalRecord): PreferencesInUse {
     typingFont: normalizeFont(value.typingFont, TYPING_FONTS, DEFAULT_TYPING_FONT),
     appFont: normalizeFont(value.appFont, APP_FONTS),
     tape: value.tape === true,
+    arenaMode: value.arenaMode === true,
     navigation: value.navigation === 'side' ? 'side' as const : 'top' as const,
     adaptive: value.adaptive === true,
     repeatQuotes: value.repeatQuotes === true,

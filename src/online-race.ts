@@ -23,6 +23,7 @@ import { isConditions } from './domain-history.js';
 
 import { createAttempt, replayAttempt } from './typing.js';
 import { raceConditions, raceOptions, racePassage, raceSetupText } from './race-options.js';
+import { onlineRaceTelemetry } from './arena-telemetry.js';
 import { createTypingFx } from './motion.js';
 import { encodeTrace, standIn, validTrace } from './ghost-race.js';
 import * as multiplayer from './multiplayer.js';
@@ -62,7 +63,7 @@ export interface OnlineRaceSnapshot {
   peopleStatus: string; error: string; name: string; guestName: string; email: string;
   setup: RaceOptions; resetSetup: boolean; setupText: string; shareLink: string; inviteSent: string; accountInvite: string;
   help: string; connection: string; countdown: string; timer: string; passage: string;
-  reviewNote: string; reviewState: 'waiting' | 'none'; finishRequested: boolean; uncounted: boolean; befriended: boolean; controllers: Controllers | null;
+  reviewNote: string; reviewState: 'waiting' | 'none'; finishRequested: boolean; uncounted: boolean; befriended: boolean; arenaMode: boolean; controllers: Controllers | null;
 }
 
 type SentProgress = Parameters<typeof multiplayer.updateRaceProgress>[2] & { sequence: number; events: number; at: number };
@@ -157,7 +158,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
     busy: false, changingFriends: false, restoring: false, friends: [], peopleStatus: '', error: '', name: '', guestName: '', email: '',
     setup: raceOptions(), resetSetup: false, setupText: '', shareLink: '', inviteSent: '', accountInvite: '',
     help: 'Type when the countdown ends. Paste and key repeat are off.', connection: '', countdown: '', timer: '', passage: '',
-    reviewNote: '', reviewState: 'waiting', finishRequested: false, uncounted: false, befriended: false, controllers: null });
+    reviewNote: '', reviewState: 'waiting', finishRequested: false, uncounted: false, befriended: false, arenaMode: false, controllers: null });
 
   const getSession = () => options?.getSession() ?? null;
   const navigate = (screen: string) => options?.navigate(screen);
@@ -169,7 +170,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
   function publish(patch: Partial<OnlineRaceSnapshot> = {}) {
     if (disposed) return;
     store.publish({ ...current(), mode: view, room, signedIn: Boolean(getSession()), joining: Boolean(joinLink) && !room,
-      busy, changingFriends, restoring, friends, finishRequested, uncounted, befriended, ...patch });
+      busy, changingFriends, restoring, friends, finishRequested, uncounted, befriended, arenaMode, ...patch });
   }
 
   function paint(patch: Partial<OnlineRaceSnapshot> = {}) { flushSync(() => publish(patch)); }
@@ -264,6 +265,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
   let friendRequests = createFriendRequests();
 
   let befriended = false;
+  let arenaMode = false;
 
   // A stranger sees the race name, so the name filled in from the account's email is never sent to one.
   function strangerName() {
@@ -1096,7 +1098,7 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
 
         if (mine && theirs) {
           reviewNote('');
-          options?.review.show({ text, mine, theirs, name });
+          options?.review.show({ text, mine, theirs, name, seed: room?.id });
 
           return;
         }
@@ -1396,6 +1398,12 @@ export function createOnlineRace(initial?: OnlineRaceOptions) {
     open() { navigate('compete'); show('people'); },
     openAdd() { navigate('compete'); show('add'); focus('online-invite-email'); },
     relayout() { fx?.relayout(); },
+    setArenaMode(enabled: boolean) {
+      if (arenaMode === enabled) return;
+      arenaMode = enabled;
+      paint();
+    },
+    readArenaTelemetry() { return onlineRaceTelemetry(room, attempt, startPerf, performance.now()); },
     updateGlide(element: HTMLElement) { options?.updateGlide?.(element); },
     openBoard() { navigate('compete');
 

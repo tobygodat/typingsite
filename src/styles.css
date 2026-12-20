@@ -4349,6 +4349,129 @@ button.pair-chip { border-color: color-mix(in srgb, var(--danger) 45%, var(--hai
 .ghost-caret .caret-tag > span { color: var(--text); }
 .duel-replay-controls { margin-top: var(--space-4); display: flex; justify-content: center; gap: var(--space-3); }
 
+/* Arena mode (Settings -> Appearance): physics-driven Noita-scale pixel cavern framed cleanly inside Stilltype. */
+.arena-stage {
+  position: relative;
+  width: 100%;
+  padding: 10px 12px 8px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--arena-leader, var(--hairline-strong)) 74%, var(--hairline-strong));
+  background: #14151c;
+  color: #f5f4fb;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.arena-stage-strip { margin: var(--space-4) 0; }
+.arena-stage-ghost { max-width: var(--passage-width); margin: 0 auto var(--space-4); }
+.arena-hud {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.arena-hud[data-seats="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.arena-hud[data-seats="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.arena-plate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.arena-hud[data-seats="2"] .arena-plate:last-child {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+.arena-plate[data-offline] { opacity: 0.45; }
+.arena-portrait {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.arena-plate-copy { flex: 1; min-width: 0; }
+.arena-plate-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.arena-hud[data-seats="2"] .arena-plate:last-child .arena-plate-top { flex-direction: row-reverse; }
+.arena-plate-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--arena-seat, #f5f4fb);
+}
+.arena-plate[data-lead] .arena-plate-name::after {
+  content: ' ★';
+  font-size: 11px;
+  color: #ffe9a8;
+}
+.arena-plate-meta {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  color: #b3b4c5;
+  white-space: nowrap;
+}
+.arena-hud[data-seats="2"] .arena-plate:last-child .arena-plate-meta { margin: 0 auto 0 0; }
+.arena-plate-track {
+  height: 2px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.arena-plate-track > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--arena-seat, #f5f4fb);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.arena-hud[data-seats="2"] .arena-plate:last-child .arena-plate-track > span { transform-origin: right center; }
+.arena-canvas-wrap {
+  width: 100%;
+  overflow: hidden;
+  border-radius: calc(var(--radius) - 4px);
+  background: #0d0e17;
+}
+.arena-stage-strip .arena-canvas-wrap { aspect-ratio: 540 / 216; }
+.arena-stage-replay .arena-canvas-wrap { aspect-ratio: 540 / 270; }
+.arena-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.arena-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #b3b4c5;
+}
+.arena-status { color: #f5f4fb; }
+.arena-venue { color: #9c9db0; }
+.duel-arena { width: 100%; }
+@media (max-width: 600px) {
+  .arena-stage { padding: 8px 8px 6px; }
+  .arena-portrait { width: 22px; height: 22px; }
+  .arena-plate-top { font-size: 12px; }
+  .arena-plate-meta { font-size: 10px; }
+  .arena-hud[data-seats="3"] .arena-plate-meta,
+  .arena-hud[data-seats="4"] .arena-plate-meta { display: none; }
+}
+
 .online-players { display: grid; gap: var(--space-3); margin: var(--space-6) 0; }
 .online-player-row { min-width: 0; display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) minmax(0, 8rem); align-items: center; gap: var(--space-4); }
 .online-player-row strong { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
