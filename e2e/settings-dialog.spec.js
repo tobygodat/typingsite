@@ -86,7 +86,7 @@ test('native radio arrows apply preferences, retain focus, and update the live s
   await openApp(page);
   const text = await passageText(page);
   await openSettings(page, 'appearance');
-  await page.locator('#app-font input:checked').focus();
+  await page.locator('#arena-toggle input:checked').focus();
   await page.keyboard.press('Tab');
   await expect(page.locator('#font-size input:checked')).toBeFocused();
   await page.keyboard.press('ArrowRight');
